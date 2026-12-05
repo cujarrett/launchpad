@@ -1,4 +1,4 @@
-import { inject, Injectable, signal } from "@angular/core"
+import { inject, Injectable } from "@angular/core"
 import { HttpClient } from "@angular/common/http"
 import { Observable } from "rxjs"
 import { environment } from "../../../environments/environment"
@@ -7,10 +7,6 @@ import { Resource, Workspace } from "../models/workspace.model"
 @Injectable({ providedIn: "root" })
 export class WorkspaceService {
   private readonly http = inject(HttpClient)
-
-  // The sandbox page opens before its create call returns.
-  // Its picker waits on this, so nothing is built into a sandbox that does not exist yet.
-  readonly creatingGuest = signal<string | null>(null)
 
   getWorkspaces(): Observable<Workspace[]> {
     return this.http.get<Workspace[]>(`${environment.apiUrl}/workspaces`)
@@ -51,28 +47,14 @@ export class WorkspaceService {
     return this.http.get<{ lat: number; lon: number }[]>(`${environment.apiUrl}/guest/locations`)
   }
 
-  createGuestWorkspace(name: string): Observable<{ name: string; expiresAt: string }> {
+  // Creates the sandbox and its demo in one commit, so the clock starts with the build.
+  createGuestWorkspace(
+    name: string,
+    kind: string,
+  ): Observable<{ name: string; expiresAt: string }> {
     return this.http.post<{ name: string; expiresAt: string }>(
       `${environment.apiUrl}/guest/workspaces`,
-      { name },
-    )
-  }
-
-  createGuestResourceBatch(
-    workspace: string,
-    kind: string,
-    opts: {
-      withCache?: boolean
-      withSql?: boolean
-      withNoSql?: boolean
-      withStorage?: boolean
-      withSpa?: boolean
-      withApi?: boolean
-    } = {},
-  ): Observable<void> {
-    return this.http.post<void>(
-      `${environment.apiUrl}/guest/workspaces/${workspace}/resources/batch`,
-      { kind, ...opts },
+      { name, kind },
     )
   }
 

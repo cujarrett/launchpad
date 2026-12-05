@@ -10,6 +10,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core"
+import { HttpErrorResponse } from "@angular/common/http"
 import { ActivatedRoute, Router, RouterLink } from "@angular/router"
 import { firstValueFrom, Subscription } from "rxjs"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
@@ -26,7 +27,7 @@ import {
 import { ResourceCard } from "../resource-card/resource-card"
 import { CreateResource } from "../../create/create-resource"
 import { WorkspaceArch } from "../workspace-arch/workspace-arch"
-import { GuestCreate, guestAvailableKinds } from "../guest-create/guest-create"
+import { guestCommitPlan } from "../guest-create/guest-create"
 import { ProvisioningPipeline } from "../provisioning-pipeline/provisioning-pipeline"
 import { PlatformMade } from "../platform-made/platform-made"
 import { TryWorkflow } from "../try-workflow/try-workflow"
@@ -71,7 +72,6 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
     ResourceCard,
     CreateResource,
     WorkspaceArch,
-    GuestCreate,
     ProvisioningPipeline,
     PlatformMade,
     TryWorkflow,
@@ -155,50 +155,36 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   }
                 }
                 <button (click)="startCreate()">+ New Resource</button>
-              } @else if (isGuest() && guestHasAvailableKinds()) {
-                <button (click)="creating.set(true)">+ Add Resource</button>
               }
             }
           </div>
         </div>
 
-        @if (creating() || guestNeedsPick()) {
-          @if (isGuest()) {
-            <app-guest-create
-              style="display:block;margin-bottom:1.5rem"
-              [workspace]="name()"
-              [existingResources]="resources()"
-              [allowCancel]="resources().length > 0"
-              (created)="onCreated()"
-              (cancelled)="creating.set(false)"
-              (commitPlanChange)="commitPlan.set($event)"
-            />
-          } @else {
-            <div class="create-panel">
-              @if (!selectedKind()) {
-                <h3 class="create-heading">Choose a resource type</h3>
-                <div class="kind-grid">
-                  @for (k of platformKinds; track k) {
-                    <button class="kind-card" type="button" (click)="selectedKind.set(k)">
-                      <app-kind-icon class="kind-icon" [kind]="k" />
-                      <span class="kind-name">{{ labels[k] }}</span>
-                      <span class="kind-desc">{{ kindDesc[k] }}</span>
-                    </button>
-                  }
-                </div>
-                <div class="form-actions">
-                  <button type="button" class="secondary" (click)="cancelCreate()">Cancel</button>
-                </div>
-              } @else {
-                <app-create-resource
-                  [workspace]="name()"
-                  [kind]="selectedKind()!"
-                  (created)="onCreated()"
-                  (cancelled)="cancelCreate()"
-                />
-              }
-            </div>
-          }
+        @if (creating()) {
+          <div class="create-panel">
+            @if (!selectedKind()) {
+              <h3 class="create-heading">Choose a resource type</h3>
+              <div class="kind-grid">
+                @for (k of platformKinds; track k) {
+                  <button class="kind-card" type="button" (click)="selectedKind.set(k)">
+                    <app-kind-icon class="kind-icon" [kind]="k" />
+                    <span class="kind-name">{{ labels[k] }}</span>
+                    <span class="kind-desc">{{ kindDesc[k] }}</span>
+                  </button>
+                }
+              </div>
+              <div class="form-actions">
+                <button type="button" class="secondary" (click)="cancelCreate()">Cancel</button>
+              </div>
+            } @else {
+              <app-create-resource
+                [workspace]="name()"
+                [kind]="selectedKind()!"
+                (created)="onCreated()"
+                (cancelled)="cancelCreate()"
+              />
+            }
+          </div>
         }
 
         <!-- Ready: the live link and demo lead, above the cards, so phones see them first.
@@ -244,12 +230,8 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                       (previewReady)="handlePreviewReady($event)"
                     />
                   } @empty {
-                    @if (!creating()) {
-                      <p class="muted">
-                        No resources yet.{{
-                          isGuest() ? " Add one above to watch it spin up!" : ""
-                        }}
-                      </p>
+                    @if (!creating() && commitPlan().length === 0) {
+                      <p class="muted">No resources yet.</p>
                     }
                   }
                 </div>
@@ -292,13 +274,9 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
           <!-- Outside the loading gate, so it stays mounted across resource refreshes.
            Once done it collapses to each step's time. Arch view hides it then, because the
            diagram shows live health itself. -->
-          <!-- An empty sandbox showing the picker has no run to show. Phase times the server
-             still holds from a failed attempt would otherwise draw a stuck rollout. -->
           <div
             [hidden]="
-              (viewMode() === 'arch' && !pipelineActive()) ||
-              (guestNeedsPick() && commitPlan().length === 0) ||
-              (!isGuest() && !pipelineActive())
+              (viewMode() === 'arch' && !pipelineActive()) || (!isGuest() && !pipelineActive())
             "
             [style.order]="pipelineActive() ? 3 : 5"
           >
@@ -549,22 +527,6 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   protected readonly deleteWorkspaceError = signal<string | null>(null)
   private readonly tick = signal(0)
   private readonly confirmedPreviewSet = signal<ReadonlySet<string>>(new Set())
-  // An empty, live sandbox always shows the picker, so a guest can't lose the next step.
-  // awaitingResources covers the gap between a create and its files loading.
-  protected readonly guestNeedsPick = computed(
-    () =>
-      this.isGuest() &&
-      !this.isExpired() &&
-      !this.loading() &&
-      !this.awaitingResources() &&
-      this.resources().length === 0,
-  )
-  private readonly awaitingResources = signal(false)
-
-  protected readonly guestHasAvailableKinds = computed(
-    () => guestAvailableKinds(this.resources().map((r) => r.kind)).length > 0,
-  )
-
   protected readonly sortedResources = computed(() =>
     [...this.resources()].sort((a, b) => {
       if (a.kind === "Spa") return -1
@@ -700,11 +662,12 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     const workspaceName = this.route.snapshot.paramMap.get("name") ?? ""
     this.name.set(workspaceName)
 
-    // Set by the sandbox picker - the create commit is still in flight, so there is
-    // nothing to fetch yet. history.state outlives the page load, so clear it once
-    // read or a reload makes an old sandbox look brand new.
-    const fresh = (history.state as { fresh?: boolean } | null)?.fresh === true
-    if (fresh) history.replaceState({ ...history.state, fresh: false }, "")
+    // Set by the home page's demo picker. This page makes the create call.
+    // history.state outlives the page load, so clear it once read, or a reload creates again.
+    const newGuest = (history.state as { newGuest?: { name: string; kind: ResourceKind } } | null)
+      ?.newGuest
+    if (newGuest) history.replaceState({ ...history.state, newGuest: undefined }, "")
+    const fresh = !!newGuest
 
     if (this.isGuest()) {
       this.tickInterval = setInterval(() => this.tick.set(this.tick() + 1), 1000)
@@ -720,11 +683,12 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
       }
     }
 
-    if (fresh) {
+    if (newGuest) {
       this.resources.set([])
       this.suppressLoadingIndicator = true
       this.loading.set(false)
-      this.creating.set(true)
+      this.commitPlan.set(guestCommitPlan(newGuest.kind))
+      void this.createGuest(newGuest.name, newGuest.kind)
     }
 
     // Start SSE independently - don't block on resource loading.
@@ -748,6 +712,8 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
       error: (e) => console.error("[WorkspaceDetail] SSE error", e),
     })
 
+    // A new sandbox loads its resources once its create call returns.
+    if (newGuest) return
     try {
       await this.loadResources()
     } catch (e) {
@@ -812,8 +778,21 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     this.selectedKind.set(null)
   }
 
+  private async createGuest(name: string, kind: ResourceKind) {
+    try {
+      await firstValueFrom(this.workspaceService.createGuestWorkspace(name, kind))
+    } catch (err: unknown) {
+      const guestError =
+        err instanceof HttpErrorResponse && err.status === 409
+          ? "That sandbox name was just taken. Please try again."
+          : httpErrorMessage(err, "Failed to create sandbox workspace")
+      await this.router.navigate(["/"], { state: { guestError } })
+      return
+    }
+    await this.onCreated()
+  }
+
   async onCreated() {
-    this.awaitingResources.set(true)
     this.cancelCreate()
     // The rollout reads an empty sandbox with no plan as a failed commit, and resets its clock.
     // So the plan stays open until the files show up.
@@ -827,7 +806,6 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
         await this.loadResources(true)
       } finally {
         this.commitPlan.set([])
-        this.awaitingResources.set(false)
       }
     }, 1500)
   }
@@ -875,7 +853,7 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     if (resources === undefined) throw lastErr
 
     this.resources.set(resources)
-    if (!suppressAutoCreate && resources.length === 0) this.creating.set(true)
+    if (!suppressAutoCreate && resources.length === 0 && !this.isGuest()) this.creating.set(true)
     this.initialLoadDone = true
     this.loading.set(false)
     this.loadError.set(false)

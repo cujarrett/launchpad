@@ -1,21 +1,7 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  input,
-  OnInit,
-  output,
-  signal,
-} from "@angular/core"
-import { inject } from "@angular/core"
-import { toObservable } from "@angular/core/rxjs-interop"
-import { filter, firstValueFrom } from "rxjs"
+import { ChangeDetectionStrategy, Component, input, output } from "@angular/core"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
-import { WorkspaceService } from "../../core/services/workspace.service"
-import { httpErrorMessage } from "../../core/http-error"
 import { techParts } from "../../core/tech-text"
 import {
-  Resource,
   ResourceKind,
   RESOURCE_KIND_COLORS,
   RESOURCE_KIND_LABELS,
@@ -28,14 +14,10 @@ import {
 // The API demo already includes a Single Page App, so the Spa has no card of its own.
 export const GUEST_KINDS: ResourceKind[] = ["Api", "WorkflowSpace"]
 
-// The kinds a guest can still add. The page's Add button and this panel both use it.
-export function guestAvailableKinds(existingKinds: ResourceKind[]): ResourceKind[] {
-  const existing = new Set(existingKinds)
-  // The WorkflowSpace demo's Api takes the sandbox's one API hostname.
-  if (existing.has("WorkflowSpace")) return []
-  return GUEST_KINDS.filter(
-    (k) => !existing.has(k) && !(k === "WorkflowSpace" && existing.size > 0),
-  )
+// The steps the rollout shows while a demo's commit is in flight.
+export function guestCommitPlan(kind: ResourceKind): string[] {
+  if (kind === "WorkflowSpace") return ["Workflow space", "API"]
+  return ["Object storage", "SQL database", "NoSQL database", "Website", "API"]
 }
 
 // What each demo card promises. Written as the outcome a guest sees, not the kind name.
@@ -59,59 +41,32 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
   imports: [KindIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (!saving()) {
-      <div class="picker">
-        <h3>What do you want to try?</h3>
-        <p class="lede">Each demo builds real infrastructure in under a minute.</p>
+    <div class="picker">
+      <h3>What do you want to try?</h3>
+      <p class="lede">Each demo builds real infrastructure in under a minute.</p>
 
-        @if (existingResources().length > 0) {
-          <p class="existing">
-            Already here:
-            @for (r of existingResources(); track r.name) {
-              <span class="chip"><app-kind-icon [kind]="r.kind" /> {{ labels[r.kind] }}</span>
-            }
-          </p>
+      <div class="cards">
+        @for (k of guestKinds; track k) {
+          <button class="card" type="button" (click)="picked.emit(k)">
+            <span class="disc" [style.--kind]="colors[k]"
+              ><app-kind-icon class="kind-icon" [kind]="k"
+            /></span>
+            <span class="card-title">{{ demo[k]?.title ?? labels[k] }}</span>
+            <span class="card-desc">
+              <!-- prettier-ignore -->
+              @for (part of techParts(demo[k]?.desc ?? ""); track $index) {@if (part.tech) {<b class="tech">{{ part.text }}</b>} @else {{{ part.text }}}}
+            </span>
+            <span class="card-includes">{{ demo[k]?.includes }}</span>
+          </button>
         }
-
-        <div class="cards">
-          @for (k of availableKinds(); track k) {
-            <button
-              class="card"
-              type="button"
-              [class.selected]="selectedKind() === k"
-              [attr.aria-pressed]="selectedKind() === k"
-              (click)="selectedKind.set(k)"
-            >
-              <span class="tick">✓</span>
-              <span class="disc" [style.--kind]="colors[k]"
-                ><app-kind-icon class="kind-icon" [kind]="k"
-              /></span>
-              <span class="card-title">{{ demo[k]?.title ?? labels[k] }}</span>
-              <span class="card-desc">
-                <!-- prettier-ignore -->
-                @for (part of techParts(demo[k]?.desc ?? ""); track $index) {@if (part.tech) {<b class="tech">{{ part.text }}</b>} @else {{{ part.text }}}}
-              </span>
-              <span class="card-includes">{{ demo[k]?.includes }}</span>
-            </button>
-          }
-        </div>
-
-        @if (error()) {
-          <p class="field-error">{{ error() }}</p>
-        }
-
-        <div class="actions">
-          @if (availableKinds().length > 0) {
-            <button class="build" [disabled]="!selectedKind()" (click)="submit()">Build it</button>
-          } @else {
-            <p class="existing">Everything this sandbox can hold is already here.</p>
-          }
-          @if (allowCancel()) {
-            <button type="button" class="secondary" (click)="cancelled.emit()">Cancel</button>
-          }
-        </div>
       </div>
-    }
+
+      @if (allowCancel()) {
+        <div class="actions">
+          <button type="button" class="secondary" (click)="cancelled.emit()">Cancel</button>
+        </div>
+      }
+    </div>
   `,
   styles: [
     `
@@ -128,19 +83,6 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
       .lede {
         margin: 0.4rem 0 1.5rem;
         opacity: 0.7;
-      }
-      .existing {
-        font-size: 0.85rem;
-        opacity: 0.75;
-      }
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.3rem;
-        margin: 0 0.2rem;
-        padding: 0.15rem 0.55rem;
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 999px;
       }
       .cards {
         display: grid;
@@ -168,53 +110,9 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
         transform: translateY(-2px);
         border-color: rgba(255, 255, 255, 0.25);
       }
-      .card.selected {
-        border-color: transparent;
-        box-shadow: 0 8px 30px rgba(99, 102, 241, 0.35);
-      }
-      /* The same running border as the home page's Try the Sandbox button. */
-      .card.selected::before {
-        content: "";
-        position: absolute;
-        inset: -1px;
-        border-radius: inherit;
-        padding: 2px;
-        background: linear-gradient(90deg, #7c3aed, #a78bfa, #38bdf8, #7c3aed);
-        background-size: 300% 100%;
-        -webkit-mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor;
-        mask-composite: exclude;
-        animation: border-run 2.8s linear infinite;
-        pointer-events: none;
-      }
-      @keyframes border-run {
-        to {
-          background-position: 300% 50%;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .card.selected::before {
-          animation: none;
-        }
-      }
-      .tick {
-        position: absolute;
-        top: 0.75rem;
-        right: 0.75rem;
-        width: 1.4rem;
-        height: 1.4rem;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        font-size: 0.75rem;
-        background: #6366f1;
-        color: #fff;
-        opacity: 0;
-      }
-      .card.selected .tick {
-        opacity: 1;
+      .card:focus-visible {
+        outline: 2px solid #a78bfa;
+        outline-offset: 2px;
       }
       .disc {
         width: 2.75rem;
@@ -247,17 +145,6 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
         gap: 0.75rem;
         margin-top: 1rem;
       }
-      .build {
-        min-width: 12rem;
-        text-align: center;
-        justify-content: center;
-        padding: 0.7rem 1.5rem;
-        font-size: 1rem;
-        font-weight: 700;
-      }
-      .field-error {
-        color: #fca5a5;
-      }
       @media (max-width: 600px) {
         .picker {
           padding: 0.5rem 0 1rem;
@@ -268,7 +155,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
         .lede {
           margin-bottom: 1rem;
         }
-        /* Compact rows, so both demos and the Build button fit on one phone screen. */
+        /* Compact rows, so both demos fit on one phone screen. */
         .cards {
           grid-template-columns: 1fr;
           gap: 0.6rem;
@@ -279,7 +166,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
           align-items: center;
           column-gap: 0.85rem;
           row-gap: 0.15rem;
-          padding: 0.85rem 2.4rem 0.85rem 0.85rem;
+          padding: 0.85rem;
           text-align: left;
         }
         .disc {
@@ -295,94 +182,18 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
           flex-direction: column;
           align-items: stretch;
         }
-        .build {
-          width: 100%;
-        }
       }
     `,
   ],
 })
-export class GuestCreate implements OnInit {
-  readonly workspace = input.required<string>()
-  readonly existingResources = input<Resource[]>([])
-  // An empty sandbox has nothing to go back to, so its picker has no Cancel.
+export class GuestCreate {
   readonly allowCancel = input(true)
-  readonly created = output<void>()
+  readonly picked = output<ResourceKind>()
   readonly cancelled = output<void>()
-  readonly commitPlanChange = output<string[]>()
-
-  private readonly workspaceService = inject(WorkspaceService)
 
   protected readonly guestKinds = GUEST_KINDS
   protected readonly labels = RESOURCE_KIND_LABELS
   protected readonly demo = DEMO_CARDS
   protected readonly colors = RESOURCE_KIND_COLORS
-
-  protected readonly selectedKind = signal<ResourceKind | "">("")
-  protected readonly saving = signal(false)
-  protected readonly savedPlan = signal<string[]>([])
-  protected readonly error = signal<string | null>(null)
-  protected readonly availableKinds = computed(() =>
-    guestAvailableKinds(this.existingResources().map((r) => r.kind)),
-  )
-
   protected readonly techParts = techParts
-
-  // A fast pick can beat the sandbox's own commit. Build waits for it behind the rollout.
-  private readonly sandboxReady$ = toObservable(
-    computed(() => this.workspaceService.creatingGuest() !== this.workspace()),
-  )
-
-  ngOnInit(): void {
-    // Starts selected, so Build it works on the first click.
-    if (this.availableKinds().includes("Api")) {
-      this.selectedKind.set("Api")
-    }
-  }
-
-  protected buildCommitPlan(kind: ResourceKind): string[] {
-    if (kind === "WorkflowSpace") return ["Workflow space", "API"]
-    return ["Object storage", "SQL database", "NoSQL database", "Website", "API"]
-  }
-
-  protected async submit(): Promise<void> {
-    const kind = this.selectedKind()
-    if (!kind) return
-    const plan = this.buildCommitPlan(kind)
-    this.savedPlan.set(plan)
-    this.commitPlanChange.emit(plan)
-    this.saving.set(true)
-    this.error.set(null)
-    try {
-      // False only if this page closed first, such as a failed sandbox create sending the guest home.
-      const ready = await firstValueFrom(this.sandboxReady$.pipe(filter(Boolean)), {
-        defaultValue: false,
-      })
-      if (!ready) {
-        this.commitPlanChange.emit([])
-        return
-      }
-      // All requested resources (add-ons plus the API/SPA itself) are created
-      // in one request and one atomic Git commit server-side - no more
-      // sequential round trips per add-on, and no risk of a partially created
-      // workspace if this request is interrupted.
-      await firstValueFrom(
-        this.workspaceService.createGuestResourceBatch(this.workspace(), kind, {
-          // The workflow demo takes no add-ons. The API ignores these for it.
-          withCache: kind === "Api",
-          withSql: kind === "Api",
-          withNoSql: kind === "Api",
-          withStorage: kind === "Api",
-          withSpa: kind === "Api",
-        }),
-      )
-      this.created.emit()
-    } catch (e) {
-      // A successful build's plan stays open. The page clears it once the files load.
-      this.commitPlanChange.emit([])
-      this.error.set(httpErrorMessage(e, "Unexpected error creating resource"))
-    } finally {
-      this.saving.set(false)
-    }
-  }
 }

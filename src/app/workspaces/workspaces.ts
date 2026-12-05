@@ -7,7 +7,6 @@ import {
   OnInit,
   signal,
 } from "@angular/core"
-import { HttpErrorResponse } from "@angular/common/http"
 import { Router, RouterLink } from "@angular/router"
 import { FormsModule } from "@angular/forms"
 import { firstValueFrom } from "rxjs"
@@ -16,6 +15,8 @@ import { httpErrorMessage } from "../core/http-error"
 import { RoleService } from "../core/services/role.service"
 import { Workspace } from "../core/models/workspace.model"
 import { SandboxMap } from "../sandbox-map/sandbox-map"
+import { GuestCreate } from "./guest-create/guest-create"
+import { ResourceKind } from "../core/models/workspace.model"
 
 const GUEST_MAX = 5
 
@@ -109,11 +110,16 @@ function pickGuestName(
 
 @Component({
   selector: "app-workspaces",
-  imports: [RouterLink, FormsModule, SandboxMap],
+  imports: [RouterLink, FormsModule, SandboxMap, GuestCreate],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
-      @if (!roleService.isContributor() && !savingGuestWorkspace()) {
+      @if (!roleService.isContributor() && pickingDemo() && guestCount() < guestMax) {
+        <app-guest-create
+          (picked)="launchGuestWorkspace($event)"
+          (cancelled)="pickingDemo.set(false)"
+        />
+      } @else if (!roleService.isContributor()) {
         <div class="sandbox-cta">
           <p class="sandbox-hero">
             You declare what you want.<span>The platform puts it in the air.</span>
@@ -123,7 +129,7 @@ function pickGuestName(
             <a class="how-btn" routerLink="/how-it-works">How it works</a>
           } @else {
             <div class="cta-actions">
-              <button class="sandbox-btn" (click)="launchGuestWorkspace()">
+              <button class="sandbox-btn" (click)="pickingDemo.set(true)">
                 🧪 Try the Sandbox
               </button>
               <a class="how-btn" routerLink="/how-it-works">How it works</a>
@@ -148,7 +154,7 @@ function pickGuestName(
           </div>
           <div style="display:flex;gap:0.5rem;align-items:center">
             <a class="how-link" routerLink="/how-it-works">How it works</a>
-            @if (!creatingWorkspace() && !savingGuestWorkspace()) {
+            @if (!creatingWorkspace()) {
               <button (click)="creatingWorkspace.set(true)">+ New Workspace</button>
             }
           </div>
@@ -468,8 +474,8 @@ export class Workspaces implements OnInit, OnDestroy {
   protected readonly savingWorkspace = signal(false)
   protected readonly createWorkspaceError = signal<string | null>(null)
 
-  // Guest workspace creation
-  protected readonly savingGuestWorkspace = signal(false)
+  // Guest workspace creation. The sandbox is made only once a demo is picked.
+  protected readonly pickingDemo = signal(false)
   protected readonly createGuestError = signal<string | null>(null)
 
   // Tick signal drives countdown re-renders without zone dependency.
@@ -584,38 +590,12 @@ export class Workspaces implements OnInit, OnDestroy {
     return { full: new Set(names), word1s, word2s }
   }
 
-  async launchGuestWorkspace() {
+  // The sandbox page makes the create call, so it can show the rollout straight away.
+  async launchGuestWorkspace(kind: ResourceKind) {
     const { full, word1s, word2s } = this.activeGuestWords()
-    const suggestion = pickGuestName(full, word1s, word2s)
-    this.savingGuestWorkspace.set(true)
-    this.createGuestError.set(null)
-
-    // Navigate immediately - the name is already reserved client-side against
-    // the current workspace list, and the backend commits to this exact name
-    // on success (validated in-memory before any slow Git writes happen). The
-    // destination page tolerates the brief window before the workspace
-    // actually exists server-side, so there's no reason to block navigation
-    // on the create request's network round trip.
-    // fresh lets the destination page render its picker straight away instead of
-    // waiting on a resource list that cannot exist yet.
-    this.workspaceService.creatingGuest.set(`guest-${suggestion}`)
-    await this.router.navigate(["/workspaces", `guest-${suggestion}`], {
-      state: { fresh: true },
+    const name = pickGuestName(full, word1s, word2s)
+    await this.router.navigate(["/workspaces", `guest-${name}`], {
+      state: { newGuest: { name, kind } },
     })
-
-    try {
-      await firstValueFrom(this.workspaceService.createGuestWorkspace(suggestion))
-    } catch (err: unknown) {
-      // Creation failed after navigating away, so this component is already gone.
-      // The error rides along in navigation state for the new home page to show.
-      const guestError =
-        err instanceof HttpErrorResponse && err.status === 409
-          ? "That sandbox name was just taken. Please try again."
-          : httpErrorMessage(err, "Failed to create sandbox workspace")
-      await this.router.navigate(["/"], { state: { guestError } })
-    } finally {
-      this.savingGuestWorkspace.set(false)
-      this.workspaceService.creatingGuest.set(null)
-    }
   }
 }
