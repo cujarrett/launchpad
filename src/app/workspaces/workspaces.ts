@@ -114,7 +114,7 @@ function pickGuestName(
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
-      @if (!roleService.isContributor() && pickingDemo() && guestCount() < guestMax) {
+      @if (showPicker()) {
         <app-guest-create
           (picked)="launchGuestWorkspace($event)"
           (cancelled)="pickingDemo.set(false)"
@@ -188,7 +188,9 @@ function pickGuestName(
         </form>
       }
 
-      @if (loading()) {
+      @if (showPicker()) {
+        <!-- The picker stands alone so the demo choice gets full attention. -->
+      } @else if (loading()) {
         <p class="muted">Loading...</p>
       } @else if (error()) {
         <p class="field-error">{{ error() }}</p>
@@ -476,6 +478,10 @@ export class Workspaces implements OnInit, OnDestroy {
 
   // Guest workspace creation. The sandbox is made only once a demo is picked.
   protected readonly pickingDemo = signal(false)
+  protected readonly showPicker = computed(
+    () =>
+      !this.roleService.isContributor() && this.pickingDemo() && this.guestCount() < this.guestMax,
+  )
   protected readonly createGuestError = signal<string | null>(null)
 
   // Tick signal drives countdown re-renders without zone dependency.
