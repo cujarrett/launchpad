@@ -12,6 +12,6 @@ RUN npm run build
 # The Spa Crossplane composition mounts its own nginx config over
 # /etc/nginx/conf.d/default.conf, so only the static files matter here.
 # The platform base image already carries Alpine's security fixes.
-FROM ghcr.io/cujarrett/base-nginx:1.31-alpine@sha256:c155c04dbca08623905a575fc764c09534d0fec8e165d106b7d1349b8472371c
+FROM ghcr.io/cujarrett/base-nginx:1.31-alpine@sha256:8fa6c60f97006b537ae2994e7590f1338ef69a3f2d09d04c9d399f2268e13375
 COPY --from=build /app/dist/launchpad/browser /usr/share/nginx/html
 EXPOSE 80
