@@ -643,7 +643,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
         const updated = { ...t, [phase]: Date.now() }
         this.persistLocal(updated)
         const ws = this.workspace()
-        if (ws) this.workspaceService.recordGuestPhase(ws, String(phase))
+        if (ws.startsWith("guest-")) this.workspaceService.recordGuestPhase(ws, String(phase))
         return updated
       })
     })
@@ -674,7 +674,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
             // Server phase times are write-once and get reapplied on the next
             // poll, so clearing only the local copy leaves the failed attempt's
             // clock to come straight back.
-            this.workspaceService.resetGuestPhases(ws)
+            if (ws.startsWith("guest-")) this.workspaceService.resetGuestPhases(ws)
             this.phaseFloor.set(Date.now())
           }
           return updated
@@ -686,7 +686,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
       if (!this.isDone() || this.doneTime() !== null || !this.startKnown()) return
       this.doneTime.set(this.clusterDone() ?? Date.now())
       const ws = this.workspace()
-      if (ws) this.workspaceService.recordGuestPhase(ws, "", true)
+      if (ws.startsWith("guest-")) this.workspaceService.recordGuestPhase(ws, "", true)
     })
     // Apply server-side phase times reactively - initialPhaseTimes arrives async (after
     // getWorkspaces() resolves) so ngOnInit reads it too early. This effect re-fires when

@@ -2,8 +2,8 @@ import { HttpEvent, HttpHandlerFn, HttpRequest } from "@angular/common/http"
 import { inject } from "@angular/core"
 import { MsalService } from "@azure/msal-angular"
 import { InteractionRequiredAuthError } from "@azure/msal-browser"
-import { EMPTY, Observable, from } from "rxjs"
-import { catchError, switchMap } from "rxjs/operators"
+import { EMPTY, Observable, from, of } from "rxjs"
+import { catchError, map, switchMap } from "rxjs/operators"
 import { environment } from "../../../environments/environment"
 
 /**
@@ -37,9 +37,9 @@ export function authInterceptor(
       account,
     }),
   ).pipe(
-    switchMap((result) =>
-      next(req.clone({ setHeaders: { Authorization: `Bearer ${result.accessToken}` } })),
-    ),
+    map((result) => req.clone({ setHeaders: { Authorization: `Bearer ${result.accessToken}` } })),
+    // Sits before the request is sent, so only a sign-in failure lands here.
+    // An error from the API, such as a 403, goes to the caller. Signing in again can't fix it.
     catchError((error) => {
       if (error instanceof InteractionRequiredAuthError || isWrite) {
         // For write requests, any silent failure → redirect to re-login.
@@ -51,7 +51,8 @@ export function authInterceptor(
         return EMPTY
       }
       console.error("[authInterceptor] acquireTokenSilent failed, sending unauthenticated:", error)
-      return next(req) // read-only - pass through unauthenticated (API allows it)
+      return of(req) // read-only - pass through unauthenticated (API allows it)
     }),
+    switchMap((authed) => next(authed)),
   )
 }
