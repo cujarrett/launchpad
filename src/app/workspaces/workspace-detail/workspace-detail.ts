@@ -29,7 +29,8 @@ import { CreateResource } from "../../create/create-resource"
 import { WorkspaceArch } from "../workspace-arch/workspace-arch"
 import { guestCommitPlan } from "../guest-create/guest-create"
 import { ProvisioningPipeline } from "../provisioning-pipeline/provisioning-pipeline"
-import { PlatformMade } from "../platform-made/platform-made"
+import { RolloutMap } from "../rollout-map/rollout-map"
+import { TryApp } from "../try-app/try-app"
 import { TryWorkflow } from "../try-workflow/try-workflow"
 import { SseService } from "../../core/services/sse.service"
 import { environment } from "../../../environments/environment"
@@ -67,64 +68,51 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
 
 @Component({
   selector: "app-workspace-detail",
+  host: { "(document:keydown.escape)": "expandedResource.set(null)" },
   imports: [
     KindIcon,
     ResourceCard,
     CreateResource,
     WorkspaceArch,
     ProvisioningPipeline,
-    PlatformMade,
+    RolloutMap,
+    TryApp,
     TryWorkflow,
     RouterLink,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // allPreviewsReady: true once every Api/Spa with a host has confirmed /healthz
   template: `
-    <div class="page">
+    <div
+      class="page"
+      [class.sandbox-page]="isGuest()"
+      [class.with-panel]="expandedResource() !== null"
+    >
       @if (isGuest() && isExpired()) {
         <div class="sandbox-ended">
-          <h2>This sandbox has ended</h2>
-          <p>Sandboxes last 10 minutes. Everything in this one has been removed or soon will be.</p>
-          <a class="start-new" routerLink="/">Start a new sandbox</a>
+          <h2>That's your 10 minutes</h2>
+          <p>Launchpad cleans up everything you built.</p>
+          <a class="start-new" routerLink="/" [state]="{ pickDemo: true }">Try another demo</a>
         </div>
       } @else {
-        @if (isGuest()) {
-          <div class="guest-banner" [class.expiring]="isExpiringSoon()">
-            Sandbox workspace
-            @if (guestExpiresAt()) {
-              - auto-deletes in
-              <strong>{{ guestCountdown() }}</strong>
-            }
-          </div>
-        }
-
         <div class="page-header">
           <div class="page-title-group">
-            <a class="breadcrumb" routerLink="/">Workspaces</a>
-            <span class="breadcrumb-sep">›</span>
+            @if (!isGuest()) {
+              <a class="breadcrumb" routerLink="/">Workspaces</a>
+              <span class="breadcrumb-sep">›</span>
+            }
             <h1>{{ name() }}</h1>
           </div>
           <div class="page-header-actions">
-            <!-- Own workspaces show the diagram above the cards, so only guests toggle. -->
-            @if (!loading() && isGuest()) {
-              <div class="view-toggle">
-                <button
-                  [class.active]="viewMode() === 'cards'"
-                  class="secondary"
-                  (click)="viewMode.set('cards')"
-                >
-                  Cards
-                </button>
-                @if (!pipelineActive()) {
-                  <button
-                    [class.active]="viewMode() === 'arch'"
-                    class="secondary"
-                    (click)="viewMode.set('arch')"
-                  >
-                    Arch
-                  </button>
-                }
-              </div>
+            @if (isGuest() && !pipelineActive() && resources().length) {
+              <a class="files" [href]="filesUrl()" target="_blank" rel="noopener noreferrer"
+                >{{ resources().length }} files in Git</a
+              >
+            }
+            @if (isGuest() && guestExpiresAt()) {
+              <span class="countdown" [class.expiring]="isExpiringSoon()"
+                >Launchpad deletes this in <strong>{{ guestCountdown() }}</strong></span
+              >
             }
             @if (!creating()) {
               @if (roleService.isContributor()) {
@@ -154,12 +142,15 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                     }}</span>
                   }
                 }
-                <button (click)="startCreate()">+ New Resource</button>
+                <button (click)="startCreate()">Add resource</button>
               }
             }
           </div>
         </div>
 
+        @if (saved()) {
+          <p class="saved" role="status">Saved. {{ saved() }} is rolling out.</p>
+        }
         @if (creating()) {
           <div class="create-panel">
             @if (!selectedKind()) {
@@ -191,7 +182,13 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
            Done: the rollout steps move to the bottom as a receipt.
            CSS order moves them without remounting. -->
         <div class="story">
-          <div class="cards">
+          <!-- A sandbox builds with the map on top. Once live, the diagram takes its place
+               under the headline. -->
+          <div
+            class="cards"
+            [class.sandbox]="isGuest()"
+            [class.after-map]="isGuest() && pipelineActive()"
+          >
             @if (loading()) {
               <p class="muted">Loading...</p>
             } @else if (loadError()) {
@@ -200,16 +197,21 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                 <button type="button" (click)="retryLoadResources()">Retry</button>
               </p>
             } @else {
-              @if ((viewMode() === "arch" || !isGuest()) && !pipelineActive()) {
+              @if (!pipelineActive()) {
                 <app-workspace-arch
                   [resources]="resources()"
                   [statusMap]="statusMap()"
                   [workspace]="name()"
+                  [open]="expandedResource()"
+                  (picked)="expandedResource.set($event)"
                 />
+                <p class="map-hint">
+                  Pick a box to {{ roleService.isContributor() ? "change" : "see" }} its settings.
+                </p>
               }
               <!-- Always rendered so resource-card health polling drives allPreviewsReady. -->
-              <div [hidden]="viewMode() === 'arch' && isGuest()">
-                <div class="card-grid">
+              <div>
+                <div class="card-grid" [class.on-map]="!pipelineActive()">
                   @for (resource of sortedResources(); track resource.name) {
                     <app-resource-card
                       [resource]="resource"
@@ -218,14 +220,13 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                       [expanded]="expandedResource() === resource.name"
                       [canEdit]="roleService.isContributor()"
                       [canEditConnections]="isGuest() && resource.kind === 'Api'"
-                      [dependencyReady]="resource.kind !== 'Spa' || spaApiReady()"
                       (toggled)="
                         expandedResource.set(
                           expandedResource() === resource.name ? null : resource.name
                         )
                       "
                       (deleted)="handleDelete($event)"
-                      (saved)="expandedResource.set(null); loadResources()"
+                      (saved)="onSaved(resource.name)"
                       (createKind)="startCreateForKind($event)"
                       (previewReady)="handlePreviewReady($event)"
                     />
@@ -238,48 +239,9 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               </div>
             }
           </div>
-          <!-- The sandbox story (live banner, rollout, what happened) is for guests only. -->
-          @if (isGuest() && liveApp(); as app) {
-            <a
-              class="live-cta"
-              [href]="'https://' + app.host"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span class="live-text">
-                <span class="live-title"
-                  >Your app is live{{ liveIn() ? " in " + liveIn() : "" }}</span
-                >
-                <span class="live-sub">{{ app.sub }}</span>
-              </span>
-              <span class="live-btn" [title]="app.host">Open your app ↗</span>
-            </a>
-          }
-          <!-- The WorkflowSpace demo's payoff is the crash panel below, so its button starts it. -->
-          @if (isGuest() && workflowDemo() && !tryWorkflow()?.everPlaced()) {
-            <div class="live-cta">
-              <span class="live-text">
-                <span class="live-title"
-                  >Your durable workflow is live{{ liveIn() ? " in " + liveIn() : "" }}</span
-                >
-                <span class="live-sub"
-                  >Two workers are running your order API. Crash one mid-order.</span
-                >
-              </span>
-              <button type="button" class="live-btn" (click)="tryWorkflow()?.placeOrder()">
-                Start the demo ↓
-              </button>
-            </div>
-          }
           <!-- Outside the loading gate, so it stays mounted across resource refreshes.
-           Once done it collapses to each step's time. Arch view hides it then, because the
-           diagram shows live health itself. -->
-          <div
-            [hidden]="
-              (viewMode() === 'arch' && !pipelineActive()) || (!isGuest() && !pipelineActive())
-            "
-            [style.order]="pipelineActive() ? 3 : 5"
-          >
+           It keeps the clock. A sandbox draws the map from it instead of the list. -->
+          <div [hidden]="isGuest() || !pipelineActive()" [style.order]="3">
             <app-provisioning-pipeline
               [workspace]="name()"
               [initialPhaseTimes]="guestPhaseTimes()"
@@ -294,21 +256,32 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
             />
           </div>
           <!-- The demo appears once the sandbox is ready, and is then the thing to do. -->
+          @if (isGuest() && liveApp(); as app) {
+            <app-try-app
+              [appHost]="app.host"
+              [apiHost]="app.apiHost"
+              [elapsed]="pipeline()?.totalDuration() ?? null"
+            />
+          }
           @if (isGuest() && workflowDemo(); as demo) {
             <app-try-workflow
               [host]="demo.host"
               [apiName]="demo.apiName"
+              [elapsed]="pipeline()?.totalDuration() ?? null"
               [podStatusMap]="podStatusMap()"
             />
           }
-          @if (isGuest()) {
-            <app-platform-made
-              [workspace]="name()"
+          @if (isGuest() && (resources().length > 0 || commitPlan().length > 0)) {
+            <app-rollout-map
               [resources]="resources()"
               [statusMap]="statusMap()"
-              [isGuest]="true"
-              [cleanupIn]="guestCountdown()"
-              [settled]="!pipelineActive()"
+              [podStatusMap]="podStatusMap()"
+              [plan]="commitPlan()"
+              [done]="!pipelineActive() && resources().length > 0"
+              [elapsed]="pipeline()?.totalDuration() ?? null"
+              [stages]="pipeline()?.stages() ?? []"
+              [eta]="pipeline()?.totalEta() ?? ''"
+              [waiting]="pipeline()?.waiting() ?? ''"
             />
           }
         </div>
@@ -318,36 +291,47 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
   styles: [
     `
       .sandbox-ended {
-        max-width: 480px;
-        margin: 4rem auto;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        min-height: 60vh;
         text-align: center;
       }
       .sandbox-ended h2 {
-        margin: 0 0 0.5rem;
+        margin: 0;
+        font-size: clamp(1.8rem, 4vw, 2.6rem);
+        letter-spacing: -0.02em;
       }
       .sandbox-ended p {
-        margin: 0 0 1.5rem;
+        margin: 0.75rem 0 2rem;
+        font-size: 1.1rem;
         color: var(--color-text-muted);
       }
       .start-new {
         display: inline-block;
-        padding: 0.7rem 1.5rem;
+        padding: 0.9rem 2.25rem;
+        font-size: 1.1rem;
         font-weight: 700;
-        border: 2px solid #818cf8;
-        border-radius: var(--radius-sm);
-        color: #e2e8f0;
+        border-radius: 999px;
+        background: var(--color-accent);
+        color: var(--color-on-accent);
       }
-      .guest-banner {
-        background: #1a1a2e;
-        border: 1px solid #3b82f6;
-        border-radius: 6px;
-        padding: 0.6rem 1rem;
-        margin-bottom: 1rem;
-        font-size: 0.875rem;
-        color: #93c5fd;
+      .start-new:hover {
+        text-decoration: none;
       }
-      .guest-banner.expiring {
-        border-color: #f59e0b;
+      .files {
+        margin-right: 0.5rem;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .files,
+      .countdown {
+        align-self: center;
+        color: var(--color-text-muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .countdown.expiring {
         color: #fcd34d;
       }
       .create-panel {
@@ -410,83 +394,90 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
       .cards {
         order: 2;
       }
+      app-workspace-arch {
+        display: block;
+        margin-bottom: 2rem;
+      }
+      app-try-app,
       app-try-workflow {
         display: block;
         order: 1;
-        margin-bottom: 1.5rem;
+        margin-bottom: 0.75rem;
       }
-      app-platform-made {
-        order: 4;
+      app-rollout-map {
+        order: 2;
       }
-      .live-cta {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
+      .cards.sandbox {
+        order: 3;
+      }
+      /* A finished sandbox fits one laptop screen, footer included. */
+      .sandbox app-workspace-arch {
+        margin-bottom: 0;
+      }
+      .sandbox .map-hint {
+        margin-top: -0.25rem;
+      }
+      .cards.after-map {
+        order: 5;
+        margin-top: 2rem;
+      }
+      /* The build map shows every resource. The cards stay mounted for their health checks. */
+      .after-map .card-grid {
+        display: none;
+      }
+      /* One line each, in the same shape as the workspace list. */
+      .card-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2px;
+      }
+      /* Two to a row, so a sandbox's long names fit. */
+      .sandbox .card-grid {
         gap: 1rem;
-        flex-wrap: wrap;
-        order: 0;
-        margin-bottom: 1.5rem;
-        padding: 1.25rem 1.5rem;
-        border-radius: 14px;
-        border: 1px solid #34d399;
-        background: linear-gradient(120deg, rgba(16, 185, 129, 0.18), rgba(99, 102, 241, 0.12));
-        box-shadow: 0 8px 30px rgba(16, 185, 129, 0.2);
-        color: inherit;
-        text-decoration: none;
+        grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr));
       }
-      .live-cta:hover {
-        border-color: #6ee7b7;
-      }
-      .live-text {
-        display: flex;
-        flex-direction: column;
-        gap: 0.2rem;
-      }
-      .live-title {
-        font-size: 1.25rem;
-        font-weight: 700;
-      }
-      .live-sub {
+      .map-hint {
+        display: none;
+        margin: -1rem 0 0;
         font-size: 0.9rem;
-        opacity: 0.8;
+        text-align: center;
+        color: var(--color-text-muted);
       }
-      .live-btn {
-        padding: 0.65rem 1.1rem;
-        border: none;
-        border-radius: 10px;
-        background: #10b981;
-        color: #04261b;
-        font: inherit;
-        font-weight: 700;
-        white-space: nowrap;
-        cursor: pointer;
+      /* The map opens the settings, so the list would only repeat it.
+         Phones keep the list, because the map's boxes are too small to tap there. */
+      @media (min-width: 760px) {
+        .on-map app-resource-card:not(.expanded) {
+          display: none;
+        }
+        .on-map app-resource-card.expanded {
+          min-height: 0;
+        }
+        .map-hint {
+          display: block;
+        }
       }
-      @media (max-width: 600px) {
-        .live-cta {
-          padding: 0.9rem 1rem;
-          gap: 0.6rem;
-        }
-        .live-title {
-          font-size: 1.05rem;
-        }
-        .live-btn {
-          width: 100%;
-          text-align: center;
-          white-space: normal;
-        }
+      /* The map is the page, so it gets the width of a laptop. */
+      .page {
+        max-width: 1440px;
+      }
+      .sandbox-page {
+        max-width: 1180px;
+        padding-block: 1.1rem 0.5rem;
+      }
+      .page-header {
+        margin-bottom: 1rem;
+      }
+      .saved {
+        margin-bottom: 1rem;
+        padding: 0.6rem 1rem;
+        background: var(--color-surface-alt);
+        box-shadow: inset 3px 0 var(--color-accent);
       }
     `,
   ],
 })
 export class WorkspaceDetail implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute)
-  protected readonly tryWorkflow = viewChild(TryWorkflow)
-  private readonly pipeline = viewChild(ProvisioningPipeline)
-  // Click to ready, the same clock as the Rollout panel. The time is the payoff, so the banner leads with it.
-  protected readonly liveIn = computed(() => {
-    const p = this.pipeline()
-    return p?.isDone() ? p.totalDuration() : null
-  })
+  protected readonly pipeline = viewChild(ProvisioningPipeline)
   private readonly router = inject(Router)
   private readonly workspaceService = inject(WorkspaceService)
   private readonly sseService = inject(SseService)
@@ -496,6 +487,9 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   private tickInterval?: ReturnType<typeof setInterval>
 
   protected readonly name = signal("")
+  protected readonly filesUrl = computed(
+    () => `https://github.com/cujarrett/homelab-workspaces/tree/main/${this.name()}`,
+  )
   protected readonly guestExpiresAt = signal<string | null>(null)
   // Workspace's actual createdAt, derived from expiresAt (createdAt + guestTTL). Passed to
   // provisioning-pipeline so it can discard any phase timestamp (from localStorage or a stale
@@ -521,7 +515,8 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   protected readonly podStatusMap = signal<Partial<Record<string, ResourceStatus>>>({})
   protected readonly commitPlan = signal<string[]>([])
   protected readonly expandedResource = signal<string | null>(null)
-  protected readonly viewMode = signal<"cards" | "arch">("cards")
+  // The resource just saved, so the page can say so.
+  protected readonly saved = signal("")
   protected readonly confirmDelete = signal(false)
   protected readonly deletingWorkspace = signal(false)
   protected readonly deleteWorkspaceError = signal<string | null>(null)
@@ -534,15 +529,6 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
       return 0
     }),
   )
-
-  protected readonly spaApiReady = computed(() => {
-    const api = this.resources().find((r) => r.kind === "Api")
-    if (!api) return true
-    // Cluster-internal APIs (no public host) can't be probed from the browser,
-    // so don't gate the SPA on a confirmation that can never arrive.
-    if (!api.spec["host"]) return true
-    return this.confirmedPreviewSet().has(api.name)
-  })
 
   protected readonly allPreviewsReady = computed(() => {
     const previewable = this.resources().filter(
@@ -603,13 +589,10 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     if (!this.readyToTry() || resources.some((r) => r.kind === "WorkflowSpace")) return null
     const withHost = (kind: string) =>
       resources.find((r) => r.kind === kind && typeof r.spec["host"] === "string")
-    const spa = withHost("Spa")
-    const target = spa ?? withHost("Api")
-    if (!target) return null
-    return {
-      host: target.spec["host"] as string,
-      sub: spa ? "Live calls from your page to every service." : "Live calls to every service.",
-    }
+    const api = withHost("Api")
+    if (!api) return null
+    const apiHost = api.spec["host"] as string
+    return { host: (withHost("Spa")?.spec["host"] as string | undefined) ?? apiHost, apiHost }
   })
 
   // A WorkflowSpace sandbox's Api runs the demo.
@@ -808,6 +791,13 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
         this.commitPlan.set([])
       }
     }, 1500)
+  }
+
+  async onSaved(name: string) {
+    this.expandedResource.set(null)
+    this.saved.set(name)
+    setTimeout(() => this.saved.set(""), 8000)
+    await this.loadResources()
   }
 
   async handleDelete(name: string) {

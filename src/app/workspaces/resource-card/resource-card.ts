@@ -28,20 +28,14 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[class.expanded]": "expanded()" },
   template: `
-    <div
-      class="resource-card"
-      [class.expanded]="expanded()"
-      [style.border-left-color]="kindColor(resource().kind)"
-    >
+    <div class="resource-card" [class.expanded]="expanded()">
       <div class="resource-card-row" (click)="confirming.set(false); toggled.emit()">
-        <span
-          class="kind"
-          [style.color]="kindColor(resource().kind)"
-          [style.background-color]="kindBgColor(resource().kind)"
-        >
-          <app-kind-icon class="kind-icon" [kind]="resource().kind" />{{
-            kindLabel(resource().kind)
-          }}</span
+        <span class="kind">
+          <app-kind-icon
+            class="kind-icon"
+            [kind]="resource().kind"
+            [style.color]="kindColor(resource().kind)"
+          />{{ kindLabel(resource().kind) }}</span
         >
         <span class="name" [title]="resource().name">{{ resource().name }}</span>
         <span
@@ -54,14 +48,14 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
         >
           {{
             status() == null
-              ? "SYNCING"
+              ? "Waiting"
               : isIntegrating()
-                ? "INTEGRATING"
+                ? "Connecting"
                 : effectiveReady()
-                  ? "READY"
+                  ? "Running"
                   : !status()!.synced
-                    ? "ERROR"
-                    : "PROVISIONING"
+                    ? "Can't update"
+                    : "Starting"
           }}
         </span>
         @if (statusMessage()) {
@@ -74,7 +68,6 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
         @if (previewUrl()) {
           <a
             class="preview-link"
-            [class.preview-link--ready]="previewVisible()"
             [href]="previewUrl()"
             target="_blank"
             rel="noopener noreferrer"
@@ -83,7 +76,7 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
             >↗ Open</a
           >
         }
-        @if (canEdit()) {
+        @if (canEdit() && expanded()) {
           @if (confirming()) {
             <span class="delete-confirm">
               Delete?
@@ -107,22 +100,14 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
             </button>
           }
         }
-        <span class="expand-icon">{{ expanded() ? "▲" : "▼" }}</span>
+        <span class="expand-icon">{{ expanded() ? "✕" : "▼" }}</span>
       </div>
 
       @if (expanded()) {
-        @if (integrationChips().length > 0) {
-          <div class="connections-row">
-            <span class="connections-label">Connections</span>
-            @for (chip of integrationChips(); track chip) {
-              <span class="integration-chip">{{ chip }}</span>
-            }
-          </div>
-        }
         <div class="resource-edit">
           <app-dynamic-form
             mode="edit"
-            [skipLiveValues]="status() == null"
+            [initialValues]="resource().spec"
             [workspace]="workspace()"
             [kind]="resource().kind"
             [resourceName]="resource().name"
@@ -155,10 +140,8 @@ export class ResourceCard {
   /** Controlled by the parent - true when this card is the active expanded one. */
   readonly expanded = input<boolean>(false)
   readonly canEdit = input<boolean>(true)
-  /** When true, the Resource Integrations section is editable (guest sandbox Api only). */
+  /** When true, the Connections section is editable (guest sandbox Api only). */
   readonly canEditConnections = input<boolean>(false)
-  /** False when a dependency (e.g. companion API for a SPA) is not yet ready. */
-  readonly dependencyReady = input<boolean>(true)
 
   readonly toggled = output<void>()
   readonly deleted = output<string>()
@@ -174,9 +157,7 @@ export class ResourceCard {
   // Set true after saving integrations - suppresses probe re-confirmation until
   // status cycles through not-ready (pod restarted), then clears itself.
   protected readonly awaitingRedeploy = signal(false)
-  protected readonly effectiveReady = computed(
-    () => (this.status()?.ready ?? false) && this.dependencyReady(),
-  )
+  protected readonly effectiveReady = computed(() => this.status()?.ready ?? false)
   protected readonly isIntegrating = computed(
     () =>
       this.effectiveReady() &&
@@ -217,8 +198,8 @@ export class ResourceCard {
   })
 
   // Probe /readyz for Api (returns 503 until all integrations are connected)
-  // and /healthz for Spa (nginx liveness only - API readiness is handled by
-  // dependencyReady). Cloudflare error pages have no CORS header so they throw
+  // and /healthz for Spa (nginx liveness only, since a website deploys without
+  // waiting for its API). Cloudflare error pages have no CORS header so they throw
   // rather than resolve, preventing dead links while TLS is still provisioning.
   private readonly probeUrl = computed(() => {
     const host = this.resource().spec["host"] as string | undefined
@@ -276,7 +257,6 @@ export class ResourceCard {
   protected readonly statusTitle = computed(() => {
     const s = this.status()
     if (!s) return "ArgoCD is syncing your changes to the cluster…"
-    if (s.ready && !this.dependencyReady()) return "Waiting for companion API to be ready…"
     if (s.ready) return "Up and running"
     if (!s.synced) return s.message || "Something went wrong"
     return "Crossplane is wiring your resources together…"
@@ -304,22 +284,7 @@ export class ResourceCard {
   kindLabel = (kind: string) =>
     RESOURCE_KIND_LABELS[kind as keyof typeof RESOURCE_KIND_LABELS] ?? kind
   kindColor = (kind: string) =>
-    RESOURCE_KIND_COLORS[kind as keyof typeof RESOURCE_KIND_COLORS] ?? "#6366f1"
-  kindBgColor = (kind: string) =>
-    (RESOURCE_KIND_COLORS[kind as keyof typeof RESOURCE_KIND_COLORS] ?? "#6366f1") + "20"
-
-  integrationChips(): string[] {
-    const spec = this.resource().spec
-    const chips: string[] = []
-    if ((spec["cache"] as Record<string, unknown> | undefined)?.["enabled"] === true)
-      chips.push("Cache")
-    if (spec["sqlRef"]) chips.push("SQL")
-    if (spec["nosqlRef"]) chips.push("NoSQL")
-    if (spec["objectStorageRefs"] || spec["objectStorageRef"]) chips.push("Object Storage")
-    if (spec["topicRef"]) chips.push("Topic")
-    if (spec["subscriptionRef"]) chips.push("Subscription")
-    return chips
-  }
+    RESOURCE_KIND_COLORS[kind as keyof typeof RESOURCE_KIND_COLORS] ?? "#fff"
 
   onConnectionsChanged(refs: { withSql: boolean; withCache: boolean }) {
     this.connectionsUpdateError.set(null)

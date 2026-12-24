@@ -26,12 +26,12 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
     Api: {
       title: "App with real data",
       // Data stores use general names. Temporal is the one product a guest sees by name.
-      desc: "A website and API, wired to every kind of data store.",
+      desc: "A website, an API and real data stores.",
       includes: "Website + API + SQL + NoSQL + Object storage + Cache",
     },
     WorkflowSpace: {
       title: "Durable workflow",
-      desc: "A business process, kept running through a worker crash.",
+      desc: "An order that survives a server crash.",
       includes: "API + Temporal + Crash test",
     },
   }
@@ -43,7 +43,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
   template: `
     <div class="picker">
       <h3>What do you want to try?</h3>
-      <p class="lede">Each demo builds real infrastructure in under a minute.</p>
+      <p class="lede">Each demo builds real infrastructure in a minute or two.</p>
 
       <div class="cards">
         @for (k of guestKinds; track k) {

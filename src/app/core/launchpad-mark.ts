@@ -37,7 +37,7 @@ import { ChangeDetectionStrategy, Component, input } from "@angular/core"
       /* Filled, not stroked - round linejoins on a short chevron blob out into a
          mushroom once the mark is rendered large. */
       .arrow {
-        fill: var(--mark-arrow, #c7d2fe);
+        fill: var(--mark-arrow, #ffffff);
       }
 
       /* Brackets draw themselves, then the payload lifts into the gap. */

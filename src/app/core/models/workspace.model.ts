@@ -37,21 +37,26 @@ export const RESOURCE_KIND_LABELS: Record<ResourceKind, string> = {
   ManagedSecret: "Managed Secret",
 }
 
-// MUI 2014 Material Design palette - 500 shades
+// One color per type of thing, the same four the demo app uses.
+const APP = "#8fff00"
+const CLOUD = "#19e0e6"
+const FLOW = "#ff2ec4"
+const SECRET = "#ffffff"
+
 export const RESOURCE_KIND_COLORS: Record<ResourceKind, string> = {
-  Spa: "#3f51b5", // indigo[500]
-  Api: "#00bcd4", // cyan[500]
-  Sql: "#ffc107", // amber[500]
-  NoSql: "#ff9800", // orange[500]
-  ObjectStorage: "#009688", // teal[500]
-  Cache: "#607d8b", // blue-grey[500]
-  Topic: "#9c27b0", // purple[500]
-  Subscription: "#e91e63", // pink[500]
-  Wordpress: "#21759b", // WordPress blue
-  GraphApi: "#673ab7", // deep-purple[500]
-  FederatedGraph: "#8bc34a", // light-green[500]
-  WorkflowSpace: "#2196f3", // blue[500]
-  ManagedSecret: "#795548", // brown[500]
+  Spa: APP,
+  Api: APP,
+  Wordpress: APP,
+  GraphApi: APP,
+  FederatedGraph: APP,
+  Sql: CLOUD,
+  NoSql: CLOUD,
+  ObjectStorage: CLOUD,
+  Cache: CLOUD,
+  Topic: FLOW,
+  Subscription: FLOW,
+  WorkflowSpace: FLOW,
+  ManagedSecret: SECRET,
 }
 
 // File names in public/icons. Lucide (ISC) for generic kinds, Simple Icons (CC0) for brands.
@@ -96,6 +101,11 @@ export interface ResourceStatus {
   synced: boolean
   ready: boolean
   message?: string
+  // The address it serves, and when Argo CD last applied a change to it from Git.
+  host?: string
+  changedAt?: string
+  // When the cluster saw it become ready.
+  readyAt?: string
   initContainers?: InitContainerStatus[]
   // The kind of each resource the platform made for this XR.
   composed?: string[]

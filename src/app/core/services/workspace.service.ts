@@ -20,19 +20,16 @@ export class WorkspaceService {
     return this.http.post<void>(`${environment.apiUrl}/workspaces/${tenant}/resources`, resource)
   }
 
-  deleteResource(tenant: string, name: string): Observable<void> {
-    return this.http.delete<void>(`${environment.apiUrl}/workspaces/${tenant}/resources/${name}`)
+  // Sends only what changed. null removes a setting.
+  editResource(tenant: string, name: string, changes: Record<string, unknown>): Observable<void> {
+    return this.http.patch<void>(
+      `${environment.apiUrl}/workspaces/${tenant}/resources/${name}`,
+      changes,
+    )
   }
 
-  getResourceValues(
-    tenant: string,
-    name: string,
-    kind: string,
-  ): Observable<Record<string, unknown>> {
-    return this.http.get<Record<string, unknown>>(
-      `${environment.apiUrl}/workspaces/${tenant}/resources/${name}/values`,
-      { params: { kind } },
-    )
+  deleteResource(tenant: string, name: string): Observable<void> {
+    return this.http.delete<void>(`${environment.apiUrl}/workspaces/${tenant}/resources/${name}`)
   }
 
   createWorkspace(name: string): Observable<void> {
@@ -45,6 +42,11 @@ export class WorkspaceService {
 
   getGuestLocations(): Observable<{ lat: number; lon: number }[]> {
     return this.http.get<{ lat: number; lon: number }[]>(`${environment.apiUrl}/guest/locations`)
+  }
+
+  // The usual round trip to each data store in ms, keyed by demo-api's store name.
+  getGuestBaseline(): Observable<Record<string, number>> {
+    return this.http.get<Record<string, number>>(`${environment.apiUrl}/guest/baseline`)
   }
 
   // Creates the sandbox and its demo in one commit, so the clock starts with the build.

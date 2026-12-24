@@ -12,7 +12,10 @@ const guestResources: Resource[] = [
     name: "magic-pretzel-spa",
     kind: "Spa",
     namespace: "guest-magic-pretzel",
-    spec: { host: "demo1.mattjarrett.dev" },
+    spec: {
+      host: "demo1.mattjarrett.dev",
+      apiProxies: [{ path: "/api/", app: "magic-pretzel-api" }],
+    },
   },
   {
     name: "magic-pretzel-api",
@@ -24,6 +27,13 @@ const guestResources: Resource[] = [
       nosqlRef: { name: "magic-pretzel-nosql" },
       objectStorageRefs: [{ name: "magic-pretzel-store" }],
       cache: { enabled: true },
+      provides: [
+        {
+          name: "demo",
+          auth: "mesh",
+          allowedCallers: [{ namespace: "guest-magic-pretzel", app: "magic-pretzel-spa" }],
+        },
+      ],
     },
   },
   { name: "magic-pretzel-sql", kind: "Sql", namespace: "guest-magic-pretzel", spec: {} },
@@ -57,8 +67,21 @@ function mount(
   return fixture
 }
 
+// Each arrow by name, pointing the way its data moves.
+const arrows = (fixture: ReturnType<typeof mount>) =>
+  fixture.componentInstance["layout"]()!.edges.map(
+    (e) => `${e.from} ${{ out: "→", in: "←", both: "↔" }[e.flow]} ${e.to}`,
+  )
+
 describe("WorkspaceArch", () => {
   beforeEach(async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
     Element.prototype.getBoundingClientRect = function () {
       return {
         width: 1200,
@@ -77,6 +100,7 @@ describe("WorkspaceArch", () => {
 
   afterEach(() => {
     Element.prototype.getBoundingClientRect = origGetBoundingClientRect
+    vi.unstubAllGlobals()
   })
 
   it("renders a node per resource plus users and derived cache", async () => {
@@ -95,19 +119,25 @@ describe("WorkspaceArch", () => {
     expect(nodeNames).toContain("magic-pretzel-api-cache")
   })
 
-  it("draws https, page-to-backend, and service-binding edges for a guest workspace", async () => {
+  it("points each arrow the way data moves", async () => {
     const fixture = mount(guestResources)
     await fixture.whenStable()
     fixture.detectChanges()
 
+    // The API reads and writes every store, and its data reaches users through the page.
+    expect(arrows(fixture).sort()).toEqual([
+      "__users__ ← magic-pretzel-spa",
+      "magic-pretzel-api ↔ magic-pretzel-api-cache",
+      "magic-pretzel-api ↔ magic-pretzel-nosql",
+      "magic-pretzel-api ↔ magic-pretzel-sql",
+      "magic-pretzel-api ↔ magic-pretzel-store",
+      "magic-pretzel-spa ← magic-pretzel-api",
+    ])
     const el: HTMLElement = fixture.nativeElement
-    const labels = [...el.querySelectorAll(".arch-edge-label")].map((n) => n.textContent?.trim())
-    expect(labels).toContain("https") // users → spa
-    expect(labels).toContain("") // spa → api, unlabelled (no apiProxy on guest SPAs)
-    expect(labels).toContain("sql")
-    expect(labels).toContain("nosql")
-    expect(labels).toContain("objects")
-    expect(labels).toContain("cache")
+    expect(el.querySelectorAll(".arch-edge[marker-start]")).toHaveLength(6)
+    expect(el.querySelectorAll(".arch-edge[marker-end]")).toHaveLength(4)
+    // The boxes name their kinds, so the arrows carry no words.
+    expect(el.querySelectorAll(".arch-edge-label")).toHaveLength(0)
   })
 
   it("animates flow particles only when both endpoints are ready", async () => {
@@ -144,9 +174,7 @@ describe("WorkspaceArch", () => {
     expect(nodeNames).toContain("users")
     expect(nodeNames).toContain("foo")
     expect(nodeNames).toContain("foo-db")
-    const labels = [...el.querySelectorAll(".arch-edge-label")].map((n) => n.textContent?.trim())
-    expect(labels).toContain("https")
-    expect(labels).toContain("sql")
+    expect(arrows(fixture)).toEqual(["foo ↔ foo-db", "__users__ ↔ foo"])
   })
 
   it("omits the internet users node when all hosts are internal", async () => {
@@ -178,11 +206,11 @@ describe("WorkspaceArch", () => {
     const el: HTMLElement = fixture.nativeElement
     const nodeNames = [...el.querySelectorAll(".arch-node-name")].map((n) => n.textContent?.trim())
     expect(nodeNames).not.toContain("users")
-    const labels = [...el.querySelectorAll(".arch-edge-label")].map((n) => n.textContent?.trim())
-    expect(labels).not.toContain("https")
-    expect(labels).toContain("publish")
-    expect(labels).toContain("stream")
-    expect(labels).toContain("consume")
+    expect(arrows(fixture)).toEqual([
+      "foo-bridge → foo-events",
+      "foo-monitor → foo-consumer",
+      "foo-events → foo-monitor",
+    ])
   })
 
   // The canvas clips at its own width, so a node placed past it disappears
@@ -198,55 +226,134 @@ describe("WorkspaceArch", () => {
     const canvas = el.querySelector<HTMLElement>(".arch-canvas")!
     const canvasW = parseFloat(canvas.style.width)
     for (const node of el.querySelectorAll<HTMLElement>(".arch-node")) {
-      expect(parseFloat(node.style.left) + 176).toBeLessThanOrEqual(canvasW)
+      expect(parseFloat(node.style.left) + 212).toBeLessThanOrEqual(canvasW)
     }
   })
 
-  it("draws one edge per apiProxies path and per consumes entry", async () => {
-    // Mirrors platform-connections-demo: one SPA proxying to two APIs, one of
-    // which declares a call to a third.
+  it("marks a call blocked when the app it calls does not allow the caller", async () => {
+    // Mirrors platform-connections-demo: both APIs call upstream, and upstream allows one.
+    const allow = (app: string) => [
+      { name: "demo", auth: "mesh", allowedCallers: [{ namespace: "foo", app }] },
+    ]
+    const consumes = [{ namespace: "foo", app: "upstream" }]
     const fixture = mount([
       {
-        name: "foo-spa",
+        name: "page",
         kind: "Spa",
         namespace: "foo",
         spec: {
           host: "foo.example.com",
           apiProxies: [
-            { path: "/authorized/", app: "bar-api" },
-            { path: "/unauthorized/", app: "baz-api" },
+            { path: "/yes/", app: "yes-api" },
+            { path: "/no/", app: "no-api" },
           ],
         },
       },
       {
-        name: "bar-api",
+        name: "yes-api",
         kind: "Api",
         namespace: "foo",
-        spec: { consumes: [{ namespace: "foo", app: "qux-api" }] },
+        spec: { consumes, provides: allow("page") },
       },
-      { name: "baz-api", kind: "Api", namespace: "foo", spec: {} },
       {
-        name: "qux-api",
+        name: "no-api",
         kind: "Api",
         namespace: "foo",
-        spec: {
-          provides: [
-            {
-              name: "data",
-              auth: "workload",
-              allowedCallers: [{ namespace: "foo", app: "baz-api" }],
-            },
-          ],
-        },
+        spec: { consumes, provides: allow("page") },
       },
+      { name: "upstream", kind: "Api", namespace: "foo", spec: { provides: allow("yes-api") } },
     ])
     await fixture.whenStable()
     fixture.detectChanges()
 
     const el: HTMLElement = fixture.nativeElement
     const labels = [...el.querySelectorAll(".arch-edge-label")].map((n) => n.textContent?.trim())
-    // users → spa, spa → bar-api, spa → baz-api, bar-api → qux-api
-    expect(labels).toEqual(["https", "", "", "calls"])
+    expect(labels).toEqual(["blocked"])
+    expect(arrows(fixture)).toEqual([
+      "__users__ ← page",
+      "page ← yes-api",
+      "page ← no-api",
+      "yes-api ← upstream",
+      "no-api ← upstream",
+    ])
+    expect(el.querySelectorAll(".arch-edge-g--blocked")).toHaveLength(1)
+  })
+
+  it("draws every consumes entry, and callers that provides lets in", async () => {
+    const site = (n: number) => ({ host: `site-${n}.example.com` })
+    const fixture = mount([
+      {
+        name: "foo-api",
+        kind: "Api",
+        namespace: "foo",
+        spec: {
+          consumes: [
+            { host: "loki.monitoring.svc.cluster.local" },
+            { host: "prometheus.monitoring.svc.cluster.local" },
+            { address: "192.0.2.10" },
+          ],
+          provides: [
+            { name: "stats", auth: "mesh", allowedCallers: [{ namespace: "bar", app: "bar-spa" }] },
+          ],
+          managedSecretRefs: [{ name: "foo-token" }],
+        },
+      },
+      { name: "foo-token", kind: "ManagedSecret", namespace: "foo", spec: {} },
+      {
+        name: "foo-blog",
+        kind: "Wordpress",
+        namespace: "foo",
+        spec: { consumes: [1, 2, 3, 4, 5].map(site) },
+      },
+    ])
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    const el: HTMLElement = fixture.nativeElement
+    const names = [...el.querySelectorAll(".arch-node-name")].map((n) => n.textContent?.trim())
+    expect(names).toContain("bar-spa")
+    expect(names).toContain("network device")
+    expect(names).toContain("5 sites")
+    // Two hosts in one namespace share a box.
+    expect(names.filter((n) => n === "monitoring")).toHaveLength(1)
+    expect(arrows(fixture)).toEqual([
+      "foo-blog ↔ foo-blog-db",
+      "foo-api ← platform/monitoring",
+      "foo-api ← ip/192.0.2.10",
+      "foo-blog ← sites/foo-blog",
+      "from/bar/bar-spa ← foo-api",
+      "foo-api ← foo-token",
+    ])
+  })
+
+  it("runs an arrow around the boxes it passes", async () => {
+    // The API calls a site, and its secret sits between them.
+    const fixture = mount([
+      {
+        name: "foo-api",
+        kind: "Api",
+        namespace: "foo",
+        spec: {
+          consumes: [{ host: "api.example.com" }],
+          managedSecretRefs: [{ name: "foo-token" }],
+        },
+      },
+      { name: "foo-token", kind: "ManagedSecret", namespace: "foo", spec: {} },
+    ])
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    const el: HTMLElement = fixture.nativeElement
+    const box = [...el.querySelectorAll<HTMLElement>(".arch-node")].find((n) =>
+      n.textContent?.includes("foo-token"),
+    )!
+    const top = parseFloat(box.style.top)
+    const call = arrows(fixture).indexOf("foo-api ← host/api.example.com")
+    const d = el.querySelectorAll(".arch-edge")[call].getAttribute("d")!
+    // The end of each stretch. The two in the middle are where it passes the secret.
+    const ends = [...d.matchAll(/ ([\d.]+),([\d.]+)(?= C|$)/g)].map((m) => Number(m[2]))
+    expect(ends).toHaveLength(3)
+    for (const y of ends.slice(0, 2)) expect(y < top || y > top + 64).toBe(true)
   })
 
   it("draws other workspaces and third-party hosts outside the workspace boundary", async () => {
@@ -281,8 +388,45 @@ describe("WorkspaceArch", () => {
     expect(kinds).toContain("Third party")
     const names = [...el.querySelectorAll(".arch-node-name")].map((n) => n.textContent?.trim())
     expect(names).toContain("api.example.com")
-    expect(names).not.toContain("prometheus.monitoring.svc.cluster.local")
+    expect(names).toContain("monitoring")
     expect(el.querySelector(".arch-boundary-label")?.textContent?.trim()).toBe("foo workspace")
+  })
+
+  it("links a federated graph to its APIs, with the whole boundary inside the canvas", async () => {
+    const namespace = "graph-foo"
+    const fixture = mount([
+      { name: "records", kind: "GraphApi", namespace, spec: { graph: "storefront" } },
+      { name: "reviews", kind: "GraphApi", namespace, spec: { graph: "storefront" } },
+      { name: "storefront", kind: "FederatedGraph", namespace, spec: {} },
+    ])
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    const el: HTMLElement = fixture.nativeElement
+    expect(el.querySelectorAll(".arch-edge")).toHaveLength(2)
+    const box = el.querySelector(".arch-boundary")!
+    const x = Number(box.getAttribute("x"))
+    const canvas = Number(el.querySelector(".arch-svg")!.getAttribute("width"))
+    expect(x).toBeGreaterThan(0)
+    expect(x + Number(box.getAttribute("width"))).toBeLessThan(canvas)
+  })
+
+  it("shows many replicas as one box, and opens a resource when picked", async () => {
+    const resources = guestResources.map((r) =>
+      r.kind === "Api" ? { ...r, spec: { ...r.spec, replicas: 22 } } : r,
+    )
+    const fixture = mount(resources)
+    const picked: string[] = []
+    fixture.componentInstance.picked.subscribe((name) => picked.push(name))
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    const el: HTMLElement = fixture.nativeElement
+    expect([...el.querySelectorAll(".arch-node-count")].map((n) => n.textContent)).toEqual(["×22"])
+    // Users cannot be opened. The cache opens the API that made it.
+    el.querySelectorAll<HTMLElement>(".arch-node").forEach((n) => n.click())
+    expect(picked).toHaveLength(6)
+    expect(picked.filter((name) => name === "magic-pretzel-api")).toHaveLength(2)
   })
 
   it("shows the empty state when there are no resources", () => {

@@ -13,7 +13,15 @@ import {
 import { Resource, ResourceStatus, statusKey } from "../../core/models/workspace.model"
 import { WorkspaceService } from "../../core/services/workspace.service"
 import { NodeState, PIPELINE_NODES, PipelineNodes } from "./pipeline-nodes"
-import { Culprit, waitLine } from "./wait-lines"
+import {
+  COMMIT_S,
+  HEALTH_S,
+  SYNC_S,
+  EntraStep,
+  entraSteps,
+  provisionSeconds,
+  resourceSeconds,
+} from "./eta"
 
 type RowStatus = "pending" | "active" | "done"
 
@@ -38,6 +46,7 @@ const KIND_LABEL: Partial<Record<string, string>> = {
   Subscription: "Subscription",
   Wordpress: "WordPress",
   GraphApi: "Graph API",
+  WorkflowSpace: "Workflow space",
   FederatedGraph: "Federated graph",
 }
 
@@ -52,7 +61,7 @@ function resourceDetail(r: { kind: string; spec: Record<string, unknown> }): str
     case "ObjectStorage":
       return "Object store · access role"
     case "Sql":
-      return backend === "public-cloud" ? "Database · access role" : "Database"
+      return backend === "public-cloud" ? "SQL database · access role" : "SQL database"
     case "Cache":
       return "Cache cluster"
     default:
@@ -106,6 +115,19 @@ function fmt(ms: number): string {
   return r > 0 ? `${m}m ${r}s` : `${m}m`
 }
 
+function usually(seconds: number | null): string {
+  return seconds === null ? "" : `usually ~${fmt(seconds * 1000)}`
+}
+
+function entraRow(s: EntraStep): StatusRow {
+  const detail = {
+    done: "done",
+    active: `in progress, ${usually(s.seconds)}`,
+    pending: usually(s.seconds),
+  }
+  return item(`entra-${s.key}`, s.label, detail[s.status], s.status)
+}
+
 function sec(key: string, label: string, status: RowStatus, duration = ""): StatusRow {
   return { kind: "section", key, label, detail: "", duration, status }
 }
@@ -131,7 +153,8 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
             Rollout
             @if (totalDuration()) {
               <span class="total-duration"
-                >{{ isDone() ? "took" : "so far" }} {{ totalDuration() }}</span
+                >{{ isDone() ? "took" : "so far" }} {{ totalDuration()
+                }}{{ !isDone() && totalEta() ? ", usually " + totalEta() : "" }}</span
               >
             }
           </h3>
@@ -275,7 +298,7 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
       }
 
       .row--pending {
-        opacity: 0.3;
+        opacity: 0.55;
       }
 
       .row--done {
@@ -351,7 +374,7 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
 
       .subsection-detail {
         font-size: 0.68rem;
-        opacity: 0.35;
+        opacity: 0.6;
         white-space: nowrap;
       }
 
@@ -395,7 +418,7 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
 
       .item-detail {
         font-size: 0.7rem;
-        opacity: 0.35;
+        opacity: 0.7;
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
       }
@@ -560,15 +583,6 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
         /* ignore */
       }
     }
-    if (!this.initialDoneTime()) {
-      try {
-        const done = Number(localStorage.getItem(this.lsKey("done")))
-        const min = this.minPhaseTime()
-        if (done > 0 && (min === null || done >= min)) this.doneTime.set(done)
-      } catch {
-        /* ignore */
-      }
-    }
   }
 
   // Raised to "now" when a failed commit is discarded, so the reset survives the
@@ -667,21 +681,12 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
         })
       }
     })
-    // Record and persist completion time once.
+    // Record the finish once. The cluster knows when it was, even if this page was closed.
     effect(() => {
-      if (this.isDone() && this.doneTime() === null) {
-        const done = Date.now()
-        this.doneTime.set(done)
-        const ws = this.workspace()
-        if (ws) {
-          try {
-            localStorage.setItem(this.lsKey("done"), String(done))
-          } catch {
-            /* ignore */
-          }
-          this.workspaceService.recordGuestPhase(ws, "", true)
-        }
-      }
+      if (!this.isDone() || this.doneTime() !== null || !this.startKnown()) return
+      this.doneTime.set(this.clusterDone() ?? Date.now())
+      const ws = this.workspace()
+      if (ws) this.workspaceService.recordGuestPhase(ws, "", true)
     })
     // Apply server-side phase times reactively - initialPhaseTimes arrives async (after
     // getWorkspaces() resolves) so ngOnInit reads it too early. This effect re-fires when
@@ -741,6 +746,23 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     return fmt(Math.max(0, end - start))
   }
 
+  // A sandbox's real start arrives with its details. Until then any total would be a guess.
+  private readonly startKnown = computed(
+    () => this.minPhaseTime() !== null || !this.workspace().startsWith("guest-"),
+  )
+
+  // When the last resource of a sandbox became ready. Null when the cluster hasn't said.
+  private readonly clusterDone = computed(() => {
+    const min = this.minPhaseTime()
+    const statusMap = this.statusMap()
+    const last = Math.max(
+      ...this.resources().map((r) =>
+        Date.parse(statusMap[statusKey(r.kind, r.name)]?.readyAt ?? ""),
+      ),
+    )
+    return min !== null && last >= min ? last : null
+  })
+
   // Phase index drives all section states.
   // 0=committing 1=syncing 2=provisioning 3=binding 4=health 5=done
   private readonly phaseIdx = computed(() => {
@@ -757,7 +779,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
   })
 
   // Done if SSE confirms all ready, OR if we already know doneTime (restored from
-  // localStorage/server on refresh) - avoids the "wrong active stage" flash while SSE catches up.
+  // the server on refresh) - avoids the "wrong active stage" flash while SSE catches up.
   readonly isDone = computed(() => this.phaseIdx() === 5 || this.doneTime() !== null)
 
   protected readonly doneSections = computed(() =>
@@ -792,7 +814,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
   })
 
   readonly totalDuration = computed(() => {
-    if (!this.hasRealTiming()) return null
+    if (!this.hasRealTiming() || !this.startKnown()) return null
     const times = this.phaseTimes()
     const starts = Object.values(times).filter((v): v is number => v !== undefined)
     if (starts.length === 0) return null
@@ -810,6 +832,34 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     return fmt(end - earliest)
   })
 
+  // Commit, sync, provision, connect and health check, each with how long it took so far.
+  readonly stages = computed(() =>
+    this.pipelineStates().map((state, i) => ({
+      state: this.isDone() ? ("done" as const) : state,
+      time: state === "pending" ? "" : this.dur(i),
+    })),
+  )
+
+  // Names the Entra step or the late part a rollout is waiting for. Empty when on time.
+  readonly waiting = computed(() => {
+    if (this.isDone()) return ""
+    const active = this.rows().filter((r) => r.status === "active")
+    const late = active.find((r) => r.key === "h-late")
+    if (late) return `${late.label}. ${late.detail}.`
+    const step = active.find((r) => r.key.startsWith("entra-"))
+    if (step) {
+      const [, entra] = step.label.split("Entra: ")
+      const what = entra ? `Entra to ${entra}` : "the workers to start"
+      return `Waiting on ${what}, ${step.detail.replace("in progress, ", "")}`
+    }
+    return ""
+  })
+
+  readonly totalEta = computed(() => {
+    const provision = provisionSeconds(this.resources())
+    return provision === null ? "" : `~${fmt((COMMIT_S + SYNC_S + provision + HEALTH_S) * 1000)}`
+  })
+
   protected readonly rows = computed<StatusRow[]>(() => {
     const phase = this.phaseIdx()
     const rows: StatusRow[] = []
@@ -821,8 +871,8 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     // hasn't delivered resources yet, phase is -1 but we still want this row.
     const plan = this.commitPlan()
     if (plan.length > 0) {
-      rows.push(sec("s-commit", "Committing manifests to Git", "active", this.dur(0)))
-      rows.push(...this.waitRow(0, "GitHub"))
+      rows.push(sec("s-commit", "Committing manifests to Git", "active", this.clock(0, COMMIT_S)))
+      rows.push(...this.lateRow(0, COMMIT_S, "GitHub to save the commit"))
       return rows
     }
     // Show committed row if we have a timestamp OR if resources exist (proving a commit happened).
@@ -836,46 +886,48 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
 
     // ── Syncing to Kubernetes ──────────────────────────────────────────────
     const syncActive = phase === 1
-    rows.push(sec("s-sync", "Syncing to Kubernetes", syncActive ? "active" : "done", this.dur(1)))
-    if (syncActive) return [...rows, ...this.waitRow(1, "ArgoCD")]
+    rows.push(
+      sec(
+        "s-sync",
+        "Syncing to Kubernetes",
+        syncActive ? "active" : "done",
+        syncActive ? this.clock(1, SYNC_S) : this.dur(1),
+      ),
+    )
+    if (syncActive) return [...rows, ...this.lateRow(1, SYNC_S, "ArgoCD to apply the commit")]
 
     // ── Provisioning infrastructure ────────────────────────────────────────
     const allReady = resources.every((r) => statusMap[statusKey(r.kind, r.name)]?.ready)
     const provActive = phase === 2
+    const provSeconds = provisionSeconds(resources)
+    // Each usual time shows once, on the smallest step, so nested rows don't read as a sum.
+    // Resources without Entra steps run together, and the row says so.
+    const hasWorkflow = resources.some((r) => r.kind === "WorkflowSpace")
+    const sideBySide = !hasWorkflow && resources.length > 1
     rows.push(
-      sec("s-prov", "Provisioning infrastructure", allReady ? "done" : "active", this.dur(2)),
+      sec(
+        "s-prov",
+        "Provisioning infrastructure",
+        allReady ? "done" : "active",
+        provActive && sideBySide ? `${this.dur(2)}, all at once` : this.dur(2),
+      ),
     )
     // Only expand detail rows while this phase is active
-    const hasWorkflow = resources.some((r) => r.kind === "WorkflowSpace")
     if (provActive) {
-      let entraWait = false
+      const waitingOn: string[] = []
       for (const r of resources) {
         const s = statusMap[statusKey(r.kind, r.name)]
         const rStatus: RowStatus = !s ? "pending" : s.ready ? "done" : "active"
-        rows.push(subsec(r.name, KIND_LABEL[r.kind] ?? r.kind, rStatus, resourceDetail(r)))
-        // The workers stay unready until Entra accepts their brand-new app and Temporal lets them in.
-        // That wait is most of a WorkflowSpace rollout, so it gets its own line and clock.
-        if (hasWorkflow && r.kind === "Api" && s?.message === "Unready resources: deployment") {
-          const start = this.phaseTimes()[2]
-          const waited =
-            start === undefined ? "" : ` · ${fmt(Math.max(0, this.now() - start))} so far`
-          entraWait = true
-          rows.push(
-            item(
-              "h-entra",
-              "Workers signing in",
-              `Entra is accepting the new app. First deploy only, usually about 30s${waited}`,
-              "active",
-            ),
-          )
-        }
+        // Entra is most of a WorkflowSpace rollout, so each of its steps gets a line.
+        const steps = hasWorkflow && r.kind === "Api" ? entraSteps(s) : []
+        const eta = s?.ready || steps.length ? "" : usually(resourceSeconds(r, hasWorkflow))
+        const detail = [resourceDetail(r), eta].filter(Boolean).join(" · ")
+        rows.push(subsec(r.name, KIND_LABEL[r.kind] ?? r.kind, rStatus, detail))
+        rows.push(...steps.map(entraRow))
+        const step = steps.find((x) => x.status === "active")
+        if (!s?.ready) waitingOn.push(step?.label ?? KIND_LABEL[r.kind] ?? r.kind)
       }
-      const awsWait = resources.some(
-        (r) =>
-          (r.kind === "NoSql" || r.kind === "ObjectStorage") &&
-          !statusMap[statusKey(r.kind, r.name)]?.ready,
-      )
-      return [...rows, ...this.waitRow(2, entraWait ? "Entra" : awsWait ? "AWS" : "Kubernetes")]
+      return [...rows, ...this.lateRow(2, provSeconds, waitingOn.join(", "))]
     }
 
     if (!allReady) return rows
@@ -909,7 +961,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
             ),
           )
         }
-        return [...rows, ...this.waitRow(3, "Kubernetes")]
+        return rows
       }
       if (!allBound) return rows
     }
@@ -922,26 +974,32 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
           "s-health",
           "Waiting for container readiness probe",
           healthDone ? "done" : "active",
-          this.dur(4),
+          healthDone ? this.dur(4) : this.clock(4, HEALTH_S),
         ),
       )
       // Only expand while this phase is active
       if (!healthDone) {
         if (hasApi) rows.push(item("h-api", "API", "polling…", "active"))
         if (hasSpa) rows.push(item("h-spa", "Website", "polling…", "active"))
-        rows.push(...this.waitRow(4, "Kubernetes"))
+        rows.push(...this.lateRow(4, HEALTH_S, "the public URL to answer"))
       }
     }
 
     return rows
   })
 
-  // Something to read under a stage that has dragged on. Empty until then.
-  private waitRow(phase: number, who: Culprit): StatusRow[] {
+  // The running clock beside an active stage, with the usual time next to it.
+  private clock(phase: number, seconds: number | null): string {
+    return [this.dur(phase), usually(seconds)].filter(Boolean).join(", ")
+  }
+
+  // Says what a stage is stuck on once it passes twice its usual time.
+  // The 10s floor keeps a 2s stage from calling itself late at 4s.
+  private lateRow(phase: number, seconds: number | null, waitingOn: string): StatusRow[] {
     const start = this.phaseTimes()[phase]
-    if (start === undefined) return []
-    const text = waitLine(who, this.now() - start)
-    return text ? [item("h-wait", "Waiting", text, "active")] : []
+    if (start === undefined || seconds === null) return []
+    if (this.now() - start < Math.max(10, seconds * 2) * 1000) return []
+    return [item("h-late", "Slower than usual", `Waiting on ${waitingOn}`, "active")]
   }
 
   // Full retrospective view: all stages with sub-items expanded.
@@ -968,7 +1026,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
         ),
       )
       if (hasWorkflow && r.kind === "Api") {
-        rows.push(item("h-entra", "Workers signing in", "Entra accepted the new app", "done"))
+        rows.push(...entraSteps(s).map(entraRow))
       }
     }
 

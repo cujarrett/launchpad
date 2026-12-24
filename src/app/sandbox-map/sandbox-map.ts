@@ -67,7 +67,7 @@ import { BORDERS_PATH, LAND_PATH, MAP_HEIGHT, MAP_WIDTH, project } from "./us-ma
       /* 240px keeps the home page, map and footer on one 14 inch laptop screen. */
       .sandbox-map {
         max-width: 240px;
-        margin: 0 auto 0.75rem;
+        margin: 0 auto 0.5rem;
       }
       .map-btn {
         display: block;
@@ -81,7 +81,7 @@ import { BORDERS_PATH, LAND_PATH, MAP_HEIGHT, MAP_WIDTH, project } from "./us-ma
       }
       .map-btn:focus-visible,
       .close:focus-visible {
-        outline: 2px solid var(--color-accent);
+        outline: 2px solid var(--color-text);
         outline-offset: 4px;
       }
       svg {
@@ -100,7 +100,7 @@ import { BORDERS_PATH, LAND_PATH, MAP_HEIGHT, MAP_WIDTH, project } from "./us-ma
         vector-effect: non-scaling-stroke;
       }
       .pin {
-        fill: #a78bfa;
+        fill: var(--color-accent);
         fill-opacity: 0.7;
         transition: fill-opacity 0.15s;
       }

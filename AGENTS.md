@@ -7,6 +7,12 @@ Self-service UI for the homelab platform, live at `launchpad.mattjarrett.dev`. I
 - **Never run `git commit`, `git push`, or any git command that writes to or modifies repository history or remotes.** If a task requires committing or pushing, stop and tell the user to run the git command manually.
 - **Never add a `Co-Authored-By` trailer or a "Generated with Claude Code" line** to commit messages or PR descriptions, including in suggested commit messages. Commits are authored by the user alone.
 
+### Screen sizes
+
+- **The home page always fits a 14 inch MacBook Pro without scrolling.** That is 1512 x 861 inside the browser, footer included, with every sandbox slot taken.
+- **Every page also works on an iPhone 14 Pro.** That is 393 x 660 inside Safari, with no sideways scrolling and the main action on the first screen.
+- Check both sizes before calling a layout change done.
+
 ### Pre-commit safety check
 
 Before telling the user to commit, always run `/security-review`. It reviews the pending changes on the current branch for security issues. Once it confirms the changes are safe, offer the user a suggested commit message - do not run `git commit` yourself.

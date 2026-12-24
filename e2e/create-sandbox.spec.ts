@@ -18,23 +18,12 @@ test("building the app demo renders every card without a refresh", async ({ page
 
   // The regression this guards against: resources arrive server-side but the
   // page never renders them, leaving "No resources yet" until a hard refresh.
-  // Assert every expected card shows up, and that a manual reload isn't
-  // needed to see them. Matched against the card's .kind label specifically
-  // (icon + label text, no whitespace separator in the DOM) rather than the
-  // whole card's flattened text - "API" would otherwise also match
-  // "APIfuzzy-tornado-api", and "SQL Database" is itself a suffix of
-  // "NoSQL Database" so needs an explicit exclusion, not just an end anchor.
-  const kindPatterns: Record<string, RegExp> = {
-    SPA: /SPA$/,
-    API: /API$/,
-    "NoSQL Database": /NoSQL Database$/,
-    "SQL Database": /(?<!No)SQL Database$/,
-    "Object Storage": /Object Storage$/,
-  }
-  for (const [label, pattern] of Object.entries(kindPatterns)) {
-    await expect(page.locator(".resource-card .kind").filter({ hasText: pattern })).toBeVisible({
-      timeout: 30_000,
-    })
+  // The map draws idle stations from the plan, so only a station that has started
+  // building proves the page received that resource.
+  for (const name of ["Website", "API", "SQL database", "NoSQL database", "Object storage"]) {
+    await expect(
+      page.locator(".station:not(.idle) .name").getByText(name, { exact: true }),
+    ).toBeVisible({ timeout: 30_000 })
   }
 
   await expect(page.getByText(/no resources yet/i)).not.toBeVisible()

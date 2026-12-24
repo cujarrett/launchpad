@@ -4,8 +4,10 @@ import {
   Component,
   computed,
   ElementRef,
-  HostListener,
+  DestroyRef,
+  inject,
   input,
+  output,
   signal,
   ViewChild,
 } from "@angular/core"
@@ -20,23 +22,35 @@ import {
 import { KindIcon } from "../../core/kind-icon/kind-icon"
 
 // Fixed geometry - layout is computed from data, never measured from the DOM.
-const NODE_W = 176
+// Fits a sandbox's longest name, such as quantum-cactus-api-cache.
+const NODE_W = 212
 const NODE_H = 64
 const ROW_GAP = 32
+// For a map of four or more rows, so it fits a laptop screen.
+const TIGHT_ROW_GAP = 18
 const MIN_COL_GAP = 46
 const MAX_COL_GAP = 170
-const PAD_X = 12
+// Wider than BOUND_PAD, so the workspace boundary stays inside the canvas.
+const PAD_X = 26
 // Room above the workspace boundary for its label.
 const PAD_TOP = 34
 // Space between the workspace boundary and the nodes inside it.
 const BOUND_PAD = 14
 const PAD_BOTTOM = 16
 // Room to the right of a column for its same-column edges to loop through.
-const SAME_COL_BEND = 22
+const SAME_COL_BEND = 18
+// How far around a column a passing arrow runs, clear of the boundary.
+const LANE_GAP = BOUND_PAD + 12
+// Between arrows that share a loop or a lane.
+const LANE_STEP = 8
 const SAME_COL_GUTTER = 64
+// Between arrows on one side of a box.
+const PORT_STEP = 11
 // Below this, node text stops being legible - beyond it, fall back to
 // horizontal scroll rather than keep shrinking.
 const MIN_SCALE = 0.6
+// An app that calls more sites than this gets one box for all of them.
+const MAX_SITES = 4
 
 interface DiagramNode {
   id: string
@@ -47,19 +61,39 @@ interface DiagramNode {
   iconKind?: ResourceKind
   color: string
   host?: string
+  // The host is on the internet, so the box links to it.
+  isPublic?: boolean
   // Resource name whose SSE status this node reflects. Derived nodes (cache,
   // MariaDB) inherit their parent resource's status. Null = no status (users).
   statusName: string | null
+  // The resource whose settings open on a click. A cache opens the API that made it.
+  resource?: string
+  // Only set above one, because a single copy needs no badge.
+  replicas?: number
   isUser?: boolean
   // Outside this workspace: another workspace's Api, or a third-party host.
   // This page has no status for it.
   isExternal?: boolean
 }
 
+// Which way data moves. out: from → to. in: to → from. both: the app reads and writes.
+type Flow = "in" | "out" | "both"
+
 interface DiagramEdge {
   from: string
   to: string
-  label: string
+  flow: Flow
+  // The caller declares this call, but the app it calls does not allow it.
+  blocked?: boolean
+}
+
+// One entry in an app's consumes list. Each names exactly one destination.
+interface Consumes {
+  app?: string
+  namespace?: string
+  host?: string
+  address?: string
+  entraApp?: { host?: string }
 }
 
 interface DiagramColumn {
@@ -75,7 +109,8 @@ interface PlacedEdge {
   id: string
   from: string
   to: string
-  label: string
+  flow: Flow
+  blocked: boolean
   d: string
   labelX: number
   labelY: number
@@ -91,6 +126,9 @@ interface Layout {
 }
 
 const USER_NODE_ID = "__users__"
+
+// A box with copies draws a second edge 5px out, so arrows stop there.
+const right = (node: PlacedNode) => node.x + NODE_W + (node.replicas ? 5 : 0)
 
 const colIndexOf = (columns: DiagramColumn[], id: string) =>
   columns.findIndex((c) => c.nodes.some((node) => node.id === id))
@@ -156,34 +194,82 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   >
                     <path d="M 0 0 L 10 5 L 0 10 z" class="arch-arrow-head arch-arrow-head--warn" />
                   </marker>
+                  <marker
+                    id="arch-arrow-blocked"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="5"
+                    markerHeight="5"
+                    orient="auto-start-reverse"
+                  >
+                    <path
+                      d="M 0 0 L 10 5 L 0 10 z"
+                      class="arch-arrow-head arch-arrow-head--blocked"
+                    />
+                  </marker>
                 </defs>
                 @for (edge of l.edges; track edge.id) {
-                  @let ok = edgeOk(edge);
+                  @let ok = !edge.blocked && edgeOk(edge);
+                  @let head =
+                    "url(#arch-arrow-" + (edge.blocked ? "blocked" : ok ? "ok" : "warn") + ")";
                   <g
                     class="arch-edge-g"
                     [class.arch-edge-g--ok]="ok"
-                    [class.arch-edge-g--warn]="!ok"
+                    [class.arch-edge-g--warn]="!ok && !edge.blocked"
+                    [class.arch-edge-g--blocked]="edge.blocked"
                     [class.arch-edge-g--dim]="isEdgeDimmed(edge)"
                   >
                     <path
                       [attr.id]="edge.id"
                       [attr.d]="edge.d"
                       class="arch-edge"
-                      [attr.marker-end]="ok ? 'url(#arch-arrow-ok)' : 'url(#arch-arrow-warn)'"
+                      [attr.marker-start]="edge.flow === 'out' ? null : head"
+                      [attr.marker-end]="edge.flow === 'in' ? null : head"
                     />
-                    <text [attr.x]="edge.labelX" [attr.y]="edge.labelY" class="arch-edge-label">
-                      {{ edge.label }}
-                    </text>
+                    <!-- Each box names its kind, so only a refused call needs a word. -->
+                    @if (edge.blocked) {
+                      <text [attr.x]="edge.labelX" [attr.y]="edge.labelY" class="arch-edge-label">
+                        blocked
+                      </text>
+                    }
                     @if (ok) {
+                      <!-- Two dots. On a two-way arrow they travel in opposite directions.
+                           Chrome freezes a dot whose keyPoints are bound, so each way is written out. -->
                       <circle r="2.5" class="arch-particle">
-                        <animateMotion dur="2.4s" repeatCount="indefinite">
-                          <mpath [attr.href]="'#' + edge.id" />
-                        </animateMotion>
+                        @if (edge.flow === "in") {
+                          <animateMotion
+                            dur="2.4s"
+                            repeatCount="indefinite"
+                            calcMode="linear"
+                            keyTimes="0;1"
+                            keyPoints="1;0"
+                          >
+                            <mpath [attr.href]="'#' + edge.id" />
+                          </animateMotion>
+                        } @else {
+                          <animateMotion dur="2.4s" repeatCount="indefinite">
+                            <mpath [attr.href]="'#' + edge.id" />
+                          </animateMotion>
+                        }
                       </circle>
                       <circle r="2.5" class="arch-particle">
-                        <animateMotion dur="2.4s" begin="-1.2s" repeatCount="indefinite">
-                          <mpath [attr.href]="'#' + edge.id" />
-                        </animateMotion>
+                        @if (edge.flow === "out") {
+                          <animateMotion dur="2.4s" begin="-1.2s" repeatCount="indefinite">
+                            <mpath [attr.href]="'#' + edge.id" />
+                          </animateMotion>
+                        } @else {
+                          <animateMotion
+                            dur="2.4s"
+                            begin="-1.2s"
+                            repeatCount="indefinite"
+                            calcMode="linear"
+                            keyTimes="0;1"
+                            keyPoints="1;0"
+                          >
+                            <mpath [attr.href]="'#' + edge.id" />
+                          </animateMotion>
+                        }
                       </circle>
                     }
                   </g>
@@ -199,6 +285,13 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   [class.arch-node--ok]="ok"
                   [class.arch-node--warn]="status !== null && !ok"
                   [class.arch-node--dim]="isNodeDimmed(node.id)"
+                  [class.arch-node--many]="node.replicas"
+                  [class.arch-node--open]="node.id === open()"
+                  [attr.role]="node.resource ? 'button' : null"
+                  [attr.tabindex]="node.resource ? 0 : null"
+                  (click)="pick(node)"
+                  (keydown.enter)="pick(node)"
+                  (keydown.space)="$event.preventDefault(); pick(node)"
                   [style.left.px]="node.x"
                   [style.top.px]="node.y"
                   [style.--node-color]="node.color"
@@ -214,22 +307,35 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                       }
                     </span>
                     <span class="arch-node-kind">{{ node.kindLabel }}</span>
-                    @if (status !== null) {
-                      <span
-                        class="arch-node-dot"
-                        [class.arch-node-dot--ok]="ok"
-                        [class.arch-node-dot--warn]="!ok"
-                      ></span>
+                    @if (node.replicas) {
+                      <span class="arch-node-count" [title]="node.replicas + ' replicas'"
+                        >×{{ node.replicas }}</span
+                      >
+                    }
+                    @if (status !== null && !ok) {
+                      <span class="arch-node-dot"></span>
                     }
                   </div>
                   <div class="arch-node-name">{{ node.label }}</div>
                   <div class="arch-node-bottom">
-                    <!-- The cards below already say Ready, so the diagram names only trouble. -->
+                    <!-- Moving dots already say it works, so a box names only trouble. -->
                     @if (status !== null && !ok) {
                       <span class="arch-node-pill">{{ status.message || "Not ready" }}</span>
                     }
                     @if (node.host) {
-                      <span class="arch-node-host">{{ node.host }}</span>
+                      @if (node.isPublic) {
+                        <a
+                          class="arch-node-host"
+                          [href]="'https://' + node.host"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          (click)="$event.stopPropagation()"
+                          (keydown.enter)="$event.stopPropagation()"
+                          >{{ node.host }} ↗</a
+                        >
+                      } @else {
+                        <span class="arch-node-host">{{ node.host }}</span>
+                      }
                     }
                   </div>
                 </div>
@@ -240,27 +346,6 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
           <p class="muted">No resources yet.</p>
         }
       </div>
-
-      @if (layout()) {
-        <div class="arch-legend">
-          <span class="arch-legend-summary">
-            {{ resources().length }} resource{{ resources().length === 1 ? "" : "s" }} ·
-            {{ readyCount() }} ready
-          </span>
-          <span class="arch-legend-item">
-            <span class="arch-legend-dot arch-legend-dot--ok"></span> Ready
-          </span>
-          <span class="arch-legend-item">
-            <span class="arch-legend-dot arch-legend-dot--warn"></span> Provisioning
-          </span>
-          <span class="arch-legend-item"
-            ><span class="arch-legend-flow"></span> Live data flow</span
-          >
-          <span class="arch-legend-item"
-            ><span class="arch-legend-outside"></span> Outside this workspace</span
-          >
-        </div>
-      }
     </div>
   `,
 })
@@ -269,6 +354,9 @@ export class WorkspaceArch {
   // The workspace name is its namespace. Resources from the API carry no namespace.
   readonly workspace = input("")
   readonly statusMap = input<Partial<Record<string, ResourceStatus>>>({})
+  // The resource whose settings are open beside the diagram.
+  readonly open = input<string | null>(null)
+  readonly picked = output<string>()
 
   @ViewChild("archWrap", { static: true }) private wrapRef!: ElementRef<HTMLElement>
 
@@ -276,12 +364,18 @@ export class WorkspaceArch {
   private readonly containerW = signal(0)
 
   constructor() {
-    afterNextRender(() => this.measure())
+    const destroyed = inject(DestroyRef)
+    // The width changes with the window, and when the settings panel opens beside it.
+    afterNextRender(() => {
+      this.measure()
+      const observer = new ResizeObserver(() => this.measure())
+      observer.observe(this.wrapRef.nativeElement)
+      destroyed.onDestroy(() => observer.disconnect())
+    })
   }
 
-  @HostListener("window:resize")
-  protected onResize() {
-    this.measure()
+  protected pick(node: DiagramNode) {
+    if (node.resource) this.picked.emit(node.resource)
   }
 
   private measure() {
@@ -290,19 +384,17 @@ export class WorkspaceArch {
 
   protected readonly isOverflowing = computed(() => this.scaledWidth() > this.containerW() + 1)
 
-  protected readonly readyCount = computed(() => {
-    const statusMap = this.statusMap()
-    return this.resources().filter((r) => {
-      const s = statusMap[statusKey(r.kind, r.name)]
-      return s?.synced && s?.ready
-    }).length
-  })
-
   // ── Graph: columns + edges derived purely from resource specs ──
 
   private readonly graph = computed<{ columns: DiagramColumn[]; edges: DiagramEdge[] }>(() => {
     const resources = this.resources()
     const byKind = (...kinds: ResourceKind[]) => resources.filter((r) => kinds.includes(r.kind))
+
+    // Internal .local.lab hosts are LAN-only, so no internet users.
+    const isPublicHost = (r: Resource) => {
+      const host = r.spec["host"]
+      return typeof host === "string" && host !== "" && !host.endsWith(".local.lab")
+    }
 
     const toNode = (r: Resource): DiagramNode => ({
       id: r.name,
@@ -312,7 +404,10 @@ export class WorkspaceArch {
       iconKind: r.kind,
       color: RESOURCE_KIND_COLORS[r.kind] ?? "#888",
       host: typeof r.spec["host"] === "string" ? (r.spec["host"] as string) : undefined,
+      isPublic: isPublicHost(r),
       statusName: statusKey(r.kind, r.name),
+      resource: r.name,
+      replicas: Number(r.spec["replicas"]) > 1 ? Number(r.spec["replicas"]) : undefined,
     })
 
     const frontend = byKind("Spa", "Wordpress", "FederatedGraph").map(toNode)
@@ -330,8 +425,15 @@ export class WorkspaceArch {
 
     const edges: DiagramEdge[] = []
     const nodeIds = new Set([...frontend, ...apis, ...messaging, ...data].map((n) => n.id))
-    const addEdge = (from: string, to: string, label: string) => {
-      if (nodeIds.has(from) && nodeIds.has(to)) edges.push({ from, to, label })
+    // Arrows point the way data moves, read from what each file declares.
+    // consumes, secrets: into the app.
+    // provides, host: out to the caller.
+    // Data stores: both ways, because the platform grants read and write.
+    const addEdge = (from: string, to: string, flow: Flow) => {
+      if (!nodeIds.has(from) || !nodeIds.has(to)) return
+      // Two hosts in one box need one arrow.
+      if (edges.some((e) => e.from === from && e.to === to)) return
+      edges.push({ from, to, flow })
     }
 
     // Derived nodes: an Api's embedded cache and a WordPress's MariaDB are
@@ -348,9 +450,10 @@ export class WorkspaceArch {
           iconKind: "Cache",
           color: RESOURCE_KIND_COLORS["Cache"],
           statusName: statusKey(r.kind, r.name),
+          resource: r.name,
         })
         nodeIds.add(id)
-        addEdge(r.name, id, "cache")
+        addEdge(r.name, id, "both")
       }
     }
     for (const r of byKind("Wordpress")) {
@@ -363,20 +466,24 @@ export class WorkspaceArch {
         iconKind: "Sql",
         color: RESOURCE_KIND_COLORS["Sql"],
         statusName: statusKey(r.kind, r.name),
+        resource: r.name,
       })
       nodeIds.add(id)
-      addEdge(r.name, id, "sql")
+      addEdge(r.name, id, "both")
     }
 
-    // Entry point: browsers reach whichever tier has a public host.
-    // Internal .local.lab hosts are LAN-only - no internet users.
-    const isPublicHost = (r: Resource) => {
-      const host = r.spec["host"]
-      return typeof host === "string" && host !== "" && !host.endsWith(".local.lab")
-    }
+    // Entry point: browsers reach every app with a public host.
+    // An API behind a page here reaches them through that page.
+    const proxied = new Set(
+      byKind("Spa").flatMap((r) =>
+        ((r.spec["apiProxies"] as { app?: string; namespace?: string }[]) ?? [])
+          .filter((p) => !p.namespace || p.namespace === this.workspace())
+          .map((p) => p.app),
+      ),
+    )
     const users: DiagramNode[] = []
     const publicFrontends = byKind("Spa", "Wordpress").filter(isPublicHost)
-    const publicApis = byKind("Api").filter(isPublicHost)
+    const publicApis = byKind("Api").filter((r) => isPublicHost(r) && !proxied.has(r.name))
     if (publicFrontends.length > 0 || publicApis.length > 0) {
       users.push({
         id: USER_NODE_ID,
@@ -388,10 +495,9 @@ export class WorkspaceArch {
         isUser: true,
       })
       nodeIds.add(USER_NODE_ID)
-      for (const r of publicFrontends) addEdge(USER_NODE_ID, r.name, "https")
-      if (publicFrontends.length === 0) {
-        for (const r of publicApis) addEdge(USER_NODE_ID, r.name, "https")
-      }
+      // A Spa only serves files. An Api or WordPress also takes data in.
+      for (const r of [...publicFrontends, ...publicApis])
+        addEdge(USER_NODE_ID, r.name, r.kind === "Spa" ? "in" : "both")
     }
 
     // Dependencies outside the workspace sit in a last column, past the boundary.
@@ -415,16 +521,12 @@ export class WorkspaceArch {
       }
       return id
     }
-    // Cluster-internal hosts are platform plumbing, so only internet hosts show.
-    const isThirdParty = (host?: string) =>
-      !!host && !host.endsWith(".cluster.local") && !host.endsWith(".local.lab")
-    const thirdPartyNode = (host: string) => {
-      const id = `host/${host}`
+    const outsideNode = (id: string, label: string, kindLabel: string) => {
       if (!nodeIds.has(id)) {
         deps.push({
           id,
-          label: host,
-          kindLabel: "Third party",
+          label,
+          kindLabel,
           icon: "globe",
           color: "#8492a6",
           statusName: null,
@@ -435,48 +537,71 @@ export class WorkspaceArch {
       return id
     }
 
-    // SPA → API: unlabelled, since a page calling its backend needs no caption.
-    // One edge per declared proxy target; otherwise a lone SPA+API
-    // pair is assumed to talk to each other (guest workspaces declare none).
+    // A call inside this workspace passes only if the app it calls names the caller in provides.
     const apiResources = byKind("Api")
-    for (const r of byKind("Spa")) {
-      const proxies =
-        (r.spec["apiProxies"] as {
-          path?: string
-          app?: string
-          namespace?: string
-          host?: string
+    const addCall = (from: string, to: string) => {
+      const target = apiResources.find((a) => a.name === to)
+      if (!target || from === to) return
+      const provides =
+        (target.spec["provides"] as {
+          allowedCallers?: { namespace?: string; app?: string }[]
         }[]) ?? []
-      let drew = false
-      for (const p of proxies) {
-        if (isThirdParty(p.host)) {
-          addEdge(r.name, thirdPartyNode(p.host!), "https")
-          continue
-        }
-        if (p.app && isOtherNs(p.namespace)) {
-          addEdge(r.name, externalNode(p.app, p.namespace!), "")
-          drew = true
-          continue
-        }
-        const target = apiResources.find((a) => a.name === p.app)
-        if (target) {
-          addEdge(r.name, target.name, "")
-          drew = true
-        }
-      }
-      if (!drew && apiResources.length === 1) addEdge(r.name, apiResources[0].name, "")
+      const allowed = provides.some((i) =>
+        i.allowedCallers?.some((c) => c.app === from && !isOtherNs(c.namespace)),
+      )
+      edges.push({ from, to, flow: "in", blocked: !allowed })
     }
 
-    // API → API: a call exists only when the caller declares it in consumes, so
-    // that is the edge. A provides grant alone connects nothing.
+    for (const r of byKind("Spa")) {
+      const proxies = (r.spec["apiProxies"] as { app?: string; namespace?: string }[]) ?? []
+      for (const p of proxies) {
+        if (!p.app) continue
+        if (isOtherNs(p.namespace)) addEdge(r.name, externalNode(p.app, p.namespace!), "in")
+        else addCall(r.name, p.app)
+      }
+    }
+
+    // Every consumes entry is an arrow in.
+    for (const r of byKind("Api", "Wordpress")) {
+      const sites = new Set<string>()
+      const take = (id: string) => addEdge(r.name, id, "in")
+      for (const c of (r.spec["consumes"] as Consumes[]) ?? []) {
+        const host = c.host ?? c.entraApp?.host
+        if (c.app && isOtherNs(c.namespace)) take(externalNode(c.app, c.namespace!))
+        else if (c.app) addCall(r.name, c.app)
+        else if (c.address) take(outsideNode(`ip/${c.address}`, "network device", "By IP address"))
+        else if (host?.endsWith(".cluster.local")) {
+          // Named <service>.<namespace>.svc.cluster.local. One box stands for the whole namespace.
+          const ns = host.split(".")[1]
+          take(outsideNode(`platform/${ns}`, ns, "Platform"))
+        } else if (host) sites.add(host)
+      }
+      if (sites.size > MAX_SITES)
+        take(outsideNode(`sites/${r.name}`, `${sites.size} sites`, "Third party"))
+      else for (const site of sites) take(outsideNode(`host/${site}`, site, "Third party"))
+    }
+
+    // Callers in other workspaces that provides lets in.
+    const callers: DiagramNode[] = []
     for (const r of apiResources) {
-      const consumes =
-        (r.spec["consumes"] as { app?: string; namespace?: string; host?: string }[]) ?? []
-      for (const c of consumes) {
-        if (isThirdParty(c.host)) addEdge(r.name, thirdPartyNode(c.host!), "https")
-        if (c.app && isOtherNs(c.namespace))
-          addEdge(r.name, externalNode(c.app, c.namespace!), "calls")
-        else if (c.app && c.app !== r.name) addEdge(r.name, c.app, "calls")
+      const provides =
+        (r.spec["provides"] as { allowedCallers?: { namespace?: string; app?: string }[] }[]) ?? []
+      for (const c of provides.flatMap((i) => i.allowedCallers ?? [])) {
+        if (!c.app || !isOtherNs(c.namespace)) continue
+        const id = `from/${c.namespace}/${c.app}`
+        if (!nodeIds.has(id)) {
+          callers.push({
+            id,
+            label: c.app,
+            kindLabel: "Another workspace",
+            icon: "globe",
+            color: "#8492a6",
+            statusName: null,
+            isExternal: true,
+          })
+          nodeIds.add(id)
+        }
+        addEdge(id, r.name, "in")
       }
     }
 
@@ -484,37 +609,45 @@ export class WorkspaceArch {
     for (const r of apiResources) {
       const ref = (key: string) => (r.spec[key] as { name?: string } | undefined)?.name
       const sql = ref("sqlRef")
-      if (sql) addEdge(r.name, sql, "sql")
+      if (sql) addEdge(r.name, sql, "both")
       const nosql = ref("nosqlRef")
-      if (nosql) addEdge(r.name, nosql, "nosql")
+      if (nosql) addEdge(r.name, nosql, "both")
       const stores = r.spec["objectStorageRefs"] as { name?: string }[] | undefined
       for (const s of stores ?? []) {
-        if (s.name) addEdge(r.name, s.name, "objects")
+        if (s.name) addEdge(r.name, s.name, "both")
       }
       const topic = ref("topicRef")
-      if (topic) addEdge(r.name, topic, "publish")
+      if (topic) addEdge(r.name, topic, "out")
       const sub = ref("subscriptionRef")
-      if (sub) addEdge(sub, r.name, "consume")
+      if (sub) addEdge(sub, r.name, "out")
       const workflow = ref("workflowSpaceRef")
-      if (workflow) addEdge(r.name, workflow, "workflows")
+      if (workflow) addEdge(r.name, workflow, "both")
       const secrets = r.spec["managedSecretRefs"] as { name?: string }[] | undefined
       for (const s of secrets ?? []) {
-        // The value flows into the API, so the arrow points at it.
-        if (s.name) addEdge(s.name, r.name, "secret")
+        if (s.name) addEdge(r.name, s.name, "in")
       }
+    }
+
+    // Each graph API names the federated graph that serves its part of the schema.
+    for (const r of byKind("GraphApi")) {
+      const graph = r.spec["graph"]
+      if (typeof graph === "string") addEdge(graph, r.name, "in")
     }
 
     // Subscription ← Topic delivery.
     for (const r of byKind("Subscription")) {
       const topic = (r.spec["topicRef"] as { name?: string } | undefined)?.name
-      if (topic) addEdge(topic, r.name, "stream")
+      if (topic) addEdge(topic, r.name, "out")
     }
 
-    // Column order: internet → frontend → api → messaging → data.
+    // Websites that call no API here share its column, so no arrow has to cross them.
+    const apart = apis.some((a) =>
+      edges.some((e) => e.to === a.id && frontend.some((f) => f.id === e.from)),
+    )
+    // Column order: callers → frontend → api → messaging → data → outside.
     const columns: DiagramColumn[] = [
-      { nodes: users },
-      { nodes: frontend },
-      { nodes: apis },
+      { nodes: [...users, ...callers] },
+      ...(apart ? [{ nodes: frontend }, { nodes: apis }] : [{ nodes: [...frontend, ...apis] }]),
       { nodes: messaging },
       { nodes: data },
       { nodes: deps },
@@ -544,7 +677,8 @@ export class WorkspaceArch {
     )
     const totalW = gridW + (needsGutter ? SAME_COL_GUTTER : 0)
 
-    const colHeights = columns.map((c) => c.nodes.length * NODE_H + (c.nodes.length - 1) * ROW_GAP)
+    const rowGap = columns.some((c) => c.nodes.length > 3) ? TIGHT_ROW_GAP : ROW_GAP
+    const colHeights = columns.map((c) => c.nodes.length * NODE_H + (c.nodes.length - 1) * rowGap)
     const maxColH = Math.max(...colHeights)
     const height = PAD_TOP + maxColH + PAD_BOTTOM
 
@@ -556,17 +690,22 @@ export class WorkspaceArch {
       const yStart = PAD_TOP + (maxColH - colHeights[ci]) / 2
       col.nodes.forEach((node, ri) => {
         colOf.set(node.id, ci)
-        nodes.push({ ...node, x, y: yStart + ri * (NODE_H + ROW_GAP) })
+        nodes.push({ ...node, x, y: yStart + ri * (NODE_H + rowGap) })
       })
     })
 
     const pos = new Map(nodes.map((node) => [node.id, node]))
     const placedEdges: PlacedEdge[] = []
+    const lanes = this.lanes(columns, edges, pos, colOf)
+    const ports = this.ports(edges, pos, lanes)
+    let loops = 0
     edges.forEach((edge, i) => {
       const from = pos.get(edge.from)
       const to = pos.get(edge.to)
       if (!from || !to) return
 
+      const y1 = ports.get(`${i}/from`)!
+      const y2 = ports.get(`${i}/to`)!
       let d: string
       let labelX: number
       let labelY: number
@@ -574,31 +713,41 @@ export class WorkspaceArch {
       if (colOf.get(edge.from) === colOf.get(edge.to)) {
         // Same column (topic → subscription, api → api): loop out to the right
         // so a link between non-adjacent rows never crosses the cards between.
-        const x1 = from.x + NODE_W
-        const x2 = to.x + NODE_W
-        const bend = x1 + SAME_COL_BEND
-        const y1 = from.y + NODE_H / 2
-        const y2 = to.y + NODE_H / 2
+        const x1 = right(from)
+        const x2 = right(to)
+        const bend = x1 + SAME_COL_BEND + LANE_STEP * loops++
         d = `M${x1},${y1} C${bend},${y1} ${bend},${y2} ${x2},${y2}`
         labelX = bend + 4
         labelY = (y1 + y2) / 2 + 3
       } else {
         const leftToRight = from.x < to.x
-        const x1 = leftToRight ? from.x + NODE_W : from.x
-        const x2 = leftToRight ? to.x : to.x + NODE_W
-        const y1 = from.y + NODE_H / 2
-        const y2 = to.y + NODE_H / 2
-        const dx = (x2 - x1) * 0.5
-        d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`
-        labelX = (x1 + x2) / 2
-        labelY = (y1 + y2) / 2 - 7
+        const x1 = leftToRight ? right(from) : from.x
+        const x2 = leftToRight ? to.x : right(to)
+        // Across the gaps it curves. Past a column it runs level, clear of the boxes there.
+        const stops = [{ x: x1, y: y1 }]
+        for (const lane of lanes.get(edge) ?? []) {
+          stops.push({ x: lane.x, y: lane.y }, { x: lane.x + NODE_W, y: lane.y })
+        }
+        stops.push({ x: x2, y: y2 })
+        d = `M${x1},${y1}`
+        for (let k = 1; k < stops.length; k++) {
+          const a = stops[k - 1]
+          const b = stops[k]
+          const dx = (b.x - a.x) * 0.5
+          d += ` C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`
+        }
+        // The label sits on the last stretch, where arrows that share a lane have parted.
+        const last = stops[stops.length - 2]
+        labelX = (last.x + x2) / 2
+        labelY = (last.y + y2) / 2 - 7
       }
 
       placedEdges.push({
         id: `arch-e${i}`,
         from: edge.from,
         to: edge.to,
-        label: edge.label,
+        flow: edge.flow,
+        blocked: edge.blocked ?? false,
         d,
         labelX,
         labelY,
@@ -615,8 +764,91 @@ export class WorkspaceArch {
       boundary = { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
     }
 
-    return { width: totalW, height, nodes, edges: placedEdges, boundary }
+    const lowest = Math.max(0, ...[...lanes.values()].flat().map((l) => l.y))
+    return {
+      width: totalW,
+      height: Math.max(height, lowest + PAD_BOTTOM),
+      nodes,
+      edges: placedEdges,
+      boundary,
+    }
   })
+
+  // Each arrow gets its own spot on the side of a box.
+  // Sharing one spot would put an arrow's head on its neighbour's line.
+  private ports(
+    edges: DiagramEdge[],
+    pos: Map<string, PlacedNode>,
+    lanes: Map<DiagramEdge, { x: number; y: number }[]>,
+  ): Map<string, number> {
+    const sides = new Map<string, { key: string; towards: number }[]>()
+    edges.forEach((edge, i) => {
+      const from = pos.get(edge.from)
+      const to = pos.get(edge.to)
+      if (!from || !to) return
+      const lane = lanes.get(edge)
+      const add = (side: string, end: string, towards: number) =>
+        sides.set(side, [...(sides.get(side) ?? []), { key: `${i}/${end}`, towards }])
+      // Same-column arrows loop out of the right side at both ends.
+      add(`${from.x <= to.x ? "right" : "left"} ${from.id}`, "from", lane?.[0].y ?? to.y)
+      add(`${from.x < to.x ? "left" : "right"} ${to.id}`, "to", lane?.at(-1)?.y ?? from.y)
+    })
+    const ports = new Map<string, number>()
+    for (const [side, ends] of sides) {
+      const middle = pos.get(side.slice(side.indexOf(" ") + 1))!.y + NODE_H / 2
+      const step = Math.min(PORT_STEP, (NODE_H - 12) / ends.length)
+      // Sorted by where they go, so arrows from one box don't cross.
+      ends.sort((a, b) => a.towards - b.towards)
+      ends.forEach((e, k) => ports.set(e.key, middle + (k - (ends.length - 1) / 2) * step))
+    }
+    return ports
+  }
+
+  // An arrow that skips a column would run behind the boxes in it and look like theirs.
+  // This finds it a clear height in each column it passes: between two boxes, or around them all.
+  private lanes(
+    columns: DiagramColumn[],
+    edges: DiagramEdge[],
+    pos: Map<string, PlacedNode>,
+    colOf: Map<string, number>,
+  ): Map<DiagramEdge, { x: number; y: number }[]> {
+    const groups = new Map<string, { edge: DiagramEdge; x: number; base: number; side: number }[]>()
+    for (const edge of edges) {
+      const from = colOf.get(edge.from)
+      const to = colOf.get(edge.to)
+      if (from === undefined || to === undefined || to - from < 2) continue
+      const y1 = pos.get(edge.from)!.y
+      const y2 = pos.get(edge.to)!.y
+      for (let c = from + 1; c < to; c++) {
+        const boxes = columns[c].nodes.map((n) => pos.get(n.id)!)
+        const top = boxes[0].y
+        const bottom = boxes[boxes.length - 1].y + NODE_H
+        const direct = y1 + ((y2 - y1) * (c - from)) / (to - from) + NODE_H / 2
+        const options = [
+          { base: bottom + LANE_GAP, side: 1 },
+          ...boxes.slice(1).map((b, i) => ({ base: (boxes[i].y + NODE_H + b.y) / 2, side: 0 })),
+          // Above needs room, because the workspace name sits there.
+          ...(top - LANE_GAP > PAD_TOP ? [{ base: top - LANE_GAP, side: -1 }] : []),
+        ]
+        const best = options.reduce((a, b) =>
+          Math.abs(b.base - direct) < Math.abs(a.base - direct) ? b : a,
+        )
+        const key = `${c}/${best.base}`
+        groups.set(key, [...(groups.get(key) ?? []), { edge, x: boxes[0].x, ...best }])
+      }
+    }
+    const lanes = new Map<DiagramEdge, { x: number; y: number }[]>()
+    for (const group of groups.values()) {
+      // Sorted by where they end up, so arrows in one lane don't cross.
+      group.sort((a, b) => pos.get(a.edge.to)!.y - pos.get(b.edge.to)!.y)
+      group.forEach(({ edge, x, base, side }, i) => {
+        const shift =
+          side === 1 ? i : side === -1 ? i - group.length + 1 : i - (group.length - 1) / 2
+        lanes.set(edge, [...(lanes.get(edge) ?? []), { x, y: base + shift * LANE_STEP }])
+      })
+    }
+    return lanes
+  }
 
   // ── Scale-to-fit: shrink the whole diagram down to MIN_SCALE before
   // falling back to horizontal scroll, so mobile widths get a fitted view

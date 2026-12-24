@@ -10,7 +10,7 @@ import { environment } from "../../../environments/environment"
  * Attaches a Bearer token to /api/* requests when the user is logged in.
  * If silent acquisition fails with InteractionRequiredAuthError (e.g. consent
  * needed for the API scope), triggers a redirect to Entra for interactive login.
- * For write requests (POST/DELETE), any silent failure also triggers re-login
+ * For write requests (POST/PATCH/DELETE), any silent failure also triggers re-login
  * rather than passing through unauthenticated (which would always return 401).
  */
 export function authInterceptor(
@@ -29,7 +29,7 @@ export function authInterceptor(
     return next(req)
   }
 
-  const isWrite = req.method === "POST" || req.method === "DELETE" || req.method === "PUT"
+  const isWrite = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method)
 
   return from(
     msal.instance.acquireTokenSilent({

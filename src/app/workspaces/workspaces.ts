@@ -17,6 +17,7 @@ import { Workspace } from "../core/models/workspace.model"
 import { SandboxMap } from "../sandbox-map/sandbox-map"
 import { GuestCreate } from "./guest-create/guest-create"
 import { ResourceKind } from "../core/models/workspace.model"
+import { WorkspaceList } from "./workspace-list/workspace-list"
 
 const GUEST_MAX = 5
 
@@ -110,7 +111,7 @@ function pickGuestName(
 
 @Component({
   selector: "app-workspaces",
-  imports: [RouterLink, FormsModule, SandboxMap, GuestCreate],
+  imports: [RouterLink, FormsModule, SandboxMap, GuestCreate, WorkspaceList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
@@ -129,19 +130,12 @@ function pickGuestName(
             <a class="how-btn" routerLink="/how-it-works">How it works</a>
           } @else {
             <div class="cta-actions">
-              <button class="sandbox-btn" (click)="pickingDemo.set(true)">
-                🧪 Try the Sandbox
-              </button>
+              <button class="sandbox-btn" (click)="pickingDemo.set(true)">Try the sandbox</button>
               <a class="how-btn" routerLink="/how-it-works">How it works</a>
             </div>
             <p class="sandbox-tagline">Real infrastructure. Powered by Kubernetes and AWS.</p>
             @if (createGuestError()) {
               <p class="field-error">{{ createGuestError() }}</p>
-            }
-            @if (guestCount() > 0) {
-              <span class="muted" style="font-size:0.7rem"
-                >{{ slotsRemaining() }}/{{ guestMax }} slots available</span
-              >
             }
           }
         </div>
@@ -149,13 +143,18 @@ function pickGuestName(
 
       @if (roleService.isContributor()) {
         <div class="page-header">
-          <div>
-            <h1>Workspaces</h1>
-          </div>
-          <div style="display:flex;gap:0.5rem;align-items:center">
+          <h1>Workspaces</h1>
+          <div class="tools">
             <a class="how-link" routerLink="/how-it-works">How it works</a>
+            <input
+              #findInput
+              type="search"
+              placeholder="Find a workspace"
+              aria-label="Find a workspace"
+              (input)="find.set(findInput.value)"
+            />
             @if (!creatingWorkspace()) {
-              <button (click)="creatingWorkspace.set(true)">+ New Workspace</button>
+              <button (click)="creatingWorkspace.set(true)">New workspace</button>
             }
           </div>
         </div>
@@ -198,42 +197,43 @@ function pickGuestName(
         <p class="muted">No workspaces found.</p>
       } @else {
         @if (guestWorkspaces().length > 0) {
-          <p class="section-label">Active sandboxes</p>
-          <div class="card-grid">
-            @for (workspace of guestWorkspaces(); track workspace.name) {
-              <a
-                class="workspace-tile guest-tile"
-                [class.expired]="!!workspace.expiresAt && isExpired(workspace.expiresAt)"
-                [routerLink]="['/workspaces', workspace.name]"
-              >
-                <span class="guest-name">{{ workspace.name.replace("guest-", "") }}</span>
-                @if (workspace.expiresAt) {
-                  <span class="guest-ttl" [class.expiring]="isExpiringSoon(workspace.expiresAt)">
-                    {{ countdown(workspace.expiresAt) }}
-                  </span>
-                }
-              </a>
-            }
-          </div>
+          <section [class.last]="roleService.isContributor()">
+            <p class="section-label">
+              Active sandboxes · {{ slotsRemaining() }} of {{ guestMax }} free
+            </p>
+            <div class="card-grid">
+              @for (workspace of guestWorkspaces(); track workspace.name) {
+                <a
+                  class="workspace-tile guest-tile"
+                  [class.expired]="!!workspace.expiresAt && isExpired(workspace.expiresAt)"
+                  [routerLink]="['/workspaces', workspace.name]"
+                >
+                  <span class="guest-name">{{ workspace.name.replace("guest-", "") }}</span>
+                  @if (workspace.expiresAt) {
+                    <span class="guest-ttl" [class.expiring]="isExpiringSoon(workspace.expiresAt)">
+                      {{ countdown(workspace.expiresAt) }}
+                    </span>
+                  }
+                </a>
+              }
+            </div>
+          </section>
         }
         @if (myWorkspaces().length > 0) {
-          <p class="section-label">Matt's Workspaces</p>
-          <div class="card-grid">
-            @for (workspace of shownWorkspaces(); track workspace.name) {
-              <a class="workspace-tile" [routerLink]="['/workspaces', workspace.name]">
-                {{ workspace.name }}
-              </a>
-            }
-          </div>
-          @if (myWorkspaces().length > workspaceLimit) {
-            <button type="button" class="show-more" (click)="showAllWorkspaces.update((v) => !v)">
-              {{ showAllWorkspaces() ? "Show less" : "Show more" }}
-            </button>
+          @if (!roleService.isContributor() || guestWorkspaces().length > 0) {
+            <p class="section-label">Matt's workspaces</p>
           }
+          <app-workspace-list
+            [workspaces]="myWorkspaces()"
+            [find]="find()"
+            [limit]="roleService.isContributor() ? 0 : visitorLimit"
+          />
         }
       }
     </div>
-    <app-sandbox-map />
+    @if (!roleService.isContributor()) {
+      <app-sandbox-map />
+    }
   `,
   styles: [
     `
@@ -242,27 +242,42 @@ function pickGuestName(
         display: flex;
         flex-direction: column;
       }
+      /* The whole page, footer included, fits a 14 inch MacBook Pro without scrolling. */
       .page {
+        display: flex;
+        flex-direction: column;
         width: 100%;
+        max-width: 1080px;
+        padding-block: 1rem 0.75rem;
       }
-
-      /* Three across and tighter tiles keep the whole list, footer included, on
-         one laptop screen. Names are short, so the tiles never need the width. */
-      .card-grid {
-        grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+      /* The owner's own workspaces come before visitors' sandboxes. */
+      .last {
+        order: 1;
+      }
+      .page-header {
+        margin-bottom: 1rem;
+      }
+      .tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
         gap: 0.75rem;
       }
+      .tools input {
+        flex: 1;
+        width: 14rem;
+      }
+
+      /* Every sandbox slot fits on one row. */
+      .card-grid {
+        grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+        gap: 0.5rem;
+      }
       .workspace-tile {
-        padding: 0.75rem 1.25rem;
+        padding: 0.6rem 0.9rem;
       }
 
       .guest-tile {
-        background: linear-gradient(
-          135deg,
-          rgba(139, 92, 246, 0.12) 0%,
-          rgba(59, 130, 246, 0.08) 100%
-        );
-        border: 1px dashed #7c3aed;
         position: relative;
         display: flex;
         align-items: baseline;
@@ -279,30 +294,13 @@ function pickGuestName(
       .guest-tile.expired {
         opacity: 0.5;
       }
-      .show-more {
-        display: block;
-        margin: 0.75rem auto 0;
-        padding: 0.4rem 1rem;
-        background: none;
-        border: 1px solid var(--color-border);
-        color: var(--color-text-muted);
-        font-size: 0.85rem;
-        cursor: pointer;
-      }
-      .show-more:hover {
-        color: var(--color-text);
-        border-color: var(--color-text-muted);
-      }
       .section-label {
         font-size: 0.7rem;
         text-transform: uppercase;
         letter-spacing: 0.08em;
         opacity: 0.55;
         font-weight: 600;
-        margin: 1.25rem 0 0.6rem;
-      }
-      .section-label:first-of-type {
-        margin-top: 0;
+        margin: 1rem 0 0.5rem;
       }
       .guest-ttl {
         flex: none;
@@ -319,78 +317,31 @@ function pickGuestName(
         color: inherit;
         font-weight: inherit;
       }
-      .icon-btn {
-        padding: 0.2rem 0.4rem;
-        font-size: 1rem;
-        background: none;
-        border: none;
-        cursor: pointer;
-      }
       .sandbox-cta {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 1rem;
-        padding: 1.25rem 0;
-        margin-bottom: 1rem;
+        gap: 0.75rem;
+        padding: 0.25rem 0 1rem;
         border-bottom: 1px solid rgba(255, 255, 255, 0.06);
         text-align: center;
       }
       .sandbox-hero {
-        margin: 0 0 0.75rem;
+        margin: 0;
         font-size: clamp(1.4rem, 3.4vw, 2.15rem);
         font-weight: 600;
         line-height: 1.25;
         letter-spacing: -0.02em;
         color: var(--color-text);
-        text-wrap: balance;
       }
-      /* Second sentence drops to its own line while there's room for it, then
-         reflows inline rather than breaking mid-thought on a phone. */
       .sandbox-hero span {
         display: block;
         color: var(--color-text-muted);
       }
-      @media (max-width: 30rem) {
-        .sandbox-hero span {
-          display: inline;
-        }
-      }
       .sandbox-btn {
         font-size: 1.05rem;
         font-weight: 700;
-        padding: 0.8rem 2.25rem;
-        background: transparent;
-        color: #e2e8f0;
-        border: 2px solid transparent;
-        background-clip: padding-box;
-        position: relative;
-        transition: color 0.2s;
-      }
-      .sandbox-btn::before {
-        content: "";
-        position: absolute;
-        inset: -2px;
-        border-radius: inherit;
-        padding: 2px;
-        background: linear-gradient(90deg, #7c3aed, #a78bfa, #38bdf8, #7c3aed);
-        background-size: 300% 100%;
-        -webkit-mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor;
-        mask-composite: exclude;
-        animation: border-run 2.8s linear infinite;
-        transition:
-          inset 0.2s,
-          padding 0.2s;
-      }
-      .sandbox-btn:hover::before {
-        inset: -4px;
-        padding: 4px;
-      }
-      .sandbox-btn:hover {
-        color: #c4b5fd;
+        padding: 0.8rem 2rem;
       }
       .cta-actions {
         display: flex;
@@ -431,14 +382,6 @@ function pickGuestName(
         max-width: 560px;
         line-height: 1.55;
       }
-      @keyframes border-run {
-        0% {
-          background-position: 0% 50%;
-        }
-        100% {
-          background-position: 300% 50%;
-        }
-      }
     `,
   ],
 })
@@ -449,15 +392,9 @@ export class Workspaces implements OnInit, OnDestroy {
 
   protected readonly workspaces = signal<Workspace[]>([])
   protected readonly myWorkspaces = computed(() => this.workspaces().filter((w) => !w.isGuest))
-  // Desktop: three rows of three fits a 14" laptop screen.
-  // Phone: one column, so four keeps the list short.
-  protected readonly workspaceLimit = window.matchMedia("(max-width: 767px)").matches ? 4 : 9
-  protected readonly showAllWorkspaces = signal(false)
-  protected readonly shownWorkspaces = computed(() =>
-    this.showAllWorkspaces()
-      ? this.myWorkspaces()
-      : this.myWorkspaces().slice(0, this.workspaceLimit),
-  )
+  // Leaves room for the sandbox, which is what a visitor came for.
+  protected readonly visitorLimit = 5
+  protected readonly find = signal("")
   protected readonly guestWorkspaces = computed(() =>
     this.workspaces()
       .filter((w) => w.isGuest)
@@ -498,7 +435,7 @@ export class Workspaces implements OnInit, OnDestroy {
   )
   protected readonly slotsRemaining = computed(() => this.guestMax - this.guestCount())
   protected readonly sandboxFullMessage = computed(() => {
-    return `All ${this.guestMax} sandbox slots are in use - try again in a few minutes`
+    return `All ${this.guestMax} sandbox slots are in use. Try again in a few minutes.`
   })
 
   async ngOnInit() {
@@ -513,6 +450,8 @@ export class Workspaces implements OnInit, OnDestroy {
     // Set by a sandbox create that failed after leaving this page.
     const guestError: unknown = history.state?.guestError
     if (typeof guestError === "string") this.createGuestError.set(guestError)
+    // Set by the button on an ended sandbox, which leads straight to the demos.
+    if (history.state?.pickDemo) this.pickingDemo.set(true)
 
     // Sandboxes started in other tabs or by other visitors show up without a reload.
     this.refreshInterval = setInterval(() => this.refresh(), 30_000)

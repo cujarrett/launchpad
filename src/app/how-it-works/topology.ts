@@ -31,7 +31,7 @@ const NS = "http://www.w3.org/2000/svg"
 const FRAME = 8
 
 /** How long each hop holds the screen before the next one starts. */
-const STEP_MS = 3800
+const STEP_MS = 1600
 
 const KIND_COLOR: Record<string, string> = {
   declared: "var(--topo-declared)",
@@ -132,12 +132,12 @@ const KIND_FILL: Record<string, string> = {
   styles: [
     `
       :host {
-        --topo-declared: #f59e0b;
-        --topo-declared-soft: #2c2110;
-        --topo-built: #03a9f4;
-        --topo-built-soft: #0c2635;
-        --topo-token: #a5b4fc;
-        --topo-token-soft: #23253f;
+        --topo-declared: #8fff00;
+        --topo-declared-soft: color-mix(in srgb, var(--topo-declared) 14%, var(--color-bg));
+        --topo-built: #19e0e6;
+        --topo-built-soft: color-mix(in srgb, var(--topo-built) 14%, var(--color-bg));
+        --topo-token: #ff2ec4;
+        --topo-token-soft: color-mix(in srgb, var(--topo-token) 18%, var(--color-bg));
         display: flex;
         flex: 1;
         min-height: 0;
@@ -152,9 +152,6 @@ const KIND_FILL: Record<string, string> = {
         grid-template-rows: auto minmax(0, 1fr);
         flex: 1;
         min-height: 0;
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-md);
-        background: var(--color-surface);
         overflow: hidden;
       }
 
@@ -171,7 +168,7 @@ const KIND_FILL: Record<string, string> = {
         flex-wrap: wrap;
         align-items: center;
         gap: 0.4rem;
-        padding: 0.7rem 1rem 0.55rem;
+        padding: 0 0 0.7rem;
       }
       .topo-tabs button {
         font: inherit;
@@ -179,10 +176,10 @@ const KIND_FILL: Record<string, string> = {
         font-weight: 500;
         cursor: pointer;
         color: var(--color-text-muted);
-        background: var(--color-bg);
-        border: 1px solid var(--color-border);
-        border-radius: 999px;
-        padding: 0.25rem 0.75rem;
+        background: var(--color-surface-alt);
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        padding: 0.3rem 0.75rem;
         transition:
           color 0.15s,
           border-color 0.15s,
@@ -190,7 +187,7 @@ const KIND_FILL: Record<string, string> = {
       }
       .topo-tabs button:hover {
         color: var(--color-text);
-        border-color: var(--color-text-muted);
+        background: var(--color-lift);
       }
       .topo-tabs button[aria-selected="true"] {
         background: var(--color-text);
@@ -311,7 +308,7 @@ const KIND_FILL: Record<string, string> = {
         display: flex;
         align-items: center;
         gap: 0.75rem;
-        padding: 0.4rem 1rem 0.85rem;
+        padding: 0.4rem 1rem 0.85rem 0;
       }
       .topo-controls button {
         font: inherit;
@@ -337,7 +334,7 @@ const KIND_FILL: Record<string, string> = {
       .topo-bar span {
         display: block;
         height: 100%;
-        background: var(--topo-token);
+        background: var(--color-text);
       }
       .topo-count {
         font-family: var(--font-mono);
@@ -352,8 +349,7 @@ const KIND_FILL: Record<string, string> = {
         min-height: 0;
         overflow-y: auto;
         scrollbar-width: thin;
-        background: var(--color-surface);
-        border-left: 1px solid var(--color-border);
+        background: var(--color-surface-alt);
       }
       .topo-card + .topo-card {
         border-top: 1px solid var(--color-border);
@@ -378,8 +374,6 @@ const KIND_FILL: Record<string, string> = {
           flex-direction: row;
           flex-wrap: wrap;
           overflow: visible;
-          border-left: 0;
-          border-top: 1px solid var(--color-border);
         }
         .topo-strip .topo-card {
           flex: 1 1 18rem;
@@ -387,7 +381,6 @@ const KIND_FILL: Record<string, string> = {
       }
       .topo-card {
         flex: none;
-        background: var(--color-surface);
         padding: 0.75rem 0.9rem 0.85rem;
       }
       .topo-card h3 {
@@ -437,11 +430,14 @@ const KIND_FILL: Record<string, string> = {
         font-size: 0.66rem;
         line-height: 1.4;
       }
-      .topo-yaml .d {
+      .topo-yaml code {
+        font: inherit;
+      }
+      :host ::ng-deep .topo-yaml .d {
         color: var(--topo-declared);
         font-weight: 600;
       }
-      .topo-yaml .c {
+      :host ::ng-deep .topo-yaml .c {
         color: var(--color-text-muted);
       }
       .topo-foot {
@@ -494,7 +490,7 @@ const KIND_FILL: Record<string, string> = {
         font-weight: 500;
       }
       .topo-steps li[data-state="active"] .n {
-        color: var(--topo-token);
+        color: var(--color-text);
       }
 
       /* The map's bottom-right corner is empty on every flow, so the words and
@@ -517,6 +513,13 @@ const KIND_FILL: Record<string, string> = {
         border-top: 1px solid var(--color-border);
       }
       @media (max-width: 980px) {
+        /* The words sit under the map here, so the stage grows to hold both. */
+        .topo-stage {
+          aspect-ratio: auto;
+        }
+        svg {
+          height: auto;
+        }
         .topo-readout {
           position: static;
           width: auto;
@@ -576,7 +579,7 @@ const KIND_FILL: Record<string, string> = {
         margin: 0;
         overflow-wrap: anywhere;
       }
-      .topo-claim dd em {
+      :host ::ng-deep .topo-claim dd em {
         font-style: normal;
         background: var(--topo-token-soft);
         color: var(--topo-token);
@@ -845,7 +848,7 @@ export class Topology implements AfterViewInit, OnDestroy {
           width: z.w,
           height: z.h,
           rx: 14,
-          fill: "var(--color-bg)",
+          fill: "var(--color-surface-alt)",
           stroke: "var(--color-border)",
           "stroke-width": 1,
         }),
@@ -863,7 +866,7 @@ export class Topology implements AfterViewInit, OnDestroy {
           width: p.w,
           height: p.h,
           rx: 11,
-          fill: "var(--color-surface)",
+          fill: "none",
           stroke: "var(--color-border)",
           "stroke-width": 1.5,
           "stroke-dasharray": "2 5",

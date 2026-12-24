@@ -41,11 +41,15 @@ export interface Scenario {
   steps: Step[]
 }
 
+// Two identities, one per issuer.
+// SPIRE: what AWS and Entra trust.
+// Istio: what the mesh checks between pods.
 const SPIFFE = "spiffe://homelab.local/ns/orders/sa/orders-api"
+const MESH_ID = "spiffe://cluster.local/ns/orders/sa/orders-api"
 
 export const ZONES: Record<string, Zone> = {
   cluster: { x: 216, y: 20, w: 596, h: 540, label: "the cluster" },
-  node: { x: 416, y: 112, w: 352, h: 286, label: "node · work-2" },
+  node: { x: 416, y: 112, w: 352, h: 286, label: "worker node" },
   clouds: { x: 856, y: 20, w: 368, h: 320, label: "the clouds" },
 }
 
@@ -197,12 +201,14 @@ export const SCENARIOS: Scenario[] = [
       ["    objectStorageRefs:", "d"],
       ["      - name: order-docs", "d"],
       ["    consumes:", "d"],
-      ["      - app: billing-api", "d"],
+      ["      - namespace: billing", "d"],
+      ["        app: billing-api", "d"],
       ["    provides:", "d"],
-      ["      - name: ledger", "d"],
+      ["      - name: history", "d"],
       ["        auth: workload", "d"],
       ["        allowedCallers:", "d"],
-      ["          - app: orders-api", "d"],
+      ["          - namespace: reports", "d"],
+      ["            app: reports-api", "d"],
     ],
     steps: [
       {
@@ -275,6 +281,7 @@ export const SCENARIOS: Scenario[] = [
         tokenName: "Created in the cluster",
         claims: [
           ["from consumes", "Sidecar egress, REGISTRY_ONLY"],
+          ["also", "NetworkPolicy, by address"],
           ["from provides", "AuthorizationPolicy"],
           ["default", "nothing is reachable"],
         ],
@@ -303,7 +310,8 @@ export const SCENARIOS: Scenario[] = [
         who: "Built by <b>Crossplane</b>. The team only picks the image.",
         tokenName: "Rendered into the pod",
         claims: [
-          ["containers", "app + credential sidecar"],
+          ["waits for", "the Entra client ID"],
+          ["containers", "app, credential sidecar, Envoy"],
           ["init", "waits on /bindings"],
           ["volumes", "SPIFFE CSI socket, bindings"],
         ],
@@ -318,7 +326,7 @@ export const SCENARIOS: Scenario[] = [
         tokenName: "What it waits for",
         claims: [
           ["path", "/bindings/object-storage-order-docs/type"],
-          ["status", "<em>Init:0/3</em>, a few seconds"],
+          ["status", "<em>Init:0/4</em>, a few seconds"],
           ["then", "images pull"],
         ],
       },
@@ -358,14 +366,16 @@ export const SCENARIOS: Scenario[] = [
     yaml: [
       ["orders-api", "c"],
       ["consumes:", "d"],
-      ["  - app: billing-api", "d"],
+      ["  - namespace: billing", "d"],
+      ["    app: billing-api", "d"],
       ["", "c"],
       ["billing-api", "c"],
       ["provides:", "d"],
       ["  - name: ledger", "d"],
       ["    auth: workload", "d"],
       ["    allowedCallers:", "d"],
-      ["      - app: orders-api", "d"],
+      ["      - namespace: orders", "d"],
+      ["        app: orders-api", "d"],
     ],
     steps: [
       {
@@ -394,7 +404,7 @@ export const SCENARIOS: Scenario[] = [
           ["over", "Workload API, CSI-mounted socket"],
           ["sub", SPIFFE],
           ["aud", "<em>api://AzureADTokenExchange</em>"],
-          ["exp", "in 5 minutes"],
+          ["exp", "within 1 hour"],
         ],
       },
       {
@@ -402,7 +412,7 @@ export const SCENARIOS: Scenario[] = [
         to: "sidecar",
         label: "writes the file",
         kind: "built",
-        text: "The token is written to a shared file every 240s.",
+        text: "The token is written to a shared file every 4 minutes.",
         who: "By the <b>sidecar</b>.",
         tokenName: "At rest",
         claims: [
@@ -424,7 +434,7 @@ export const SCENARIOS: Scenario[] = [
           ["assertion", "the file on disk"],
           ["client_id", "AZURE_CLIENT_ID"],
           ["token file", "AZURE_FEDERATED_TOKEN_FILE"],
-          ["scope", "api://billing-api/.default"],
+          ["scope", "ENTRA_SCOPE_BILLING_API"],
         ],
       },
       {
@@ -451,10 +461,10 @@ export const SCENARIOS: Scenario[] = [
         who: "Granted by <b>billing-api's own file</b>.",
         tokenName: "Entra access token",
         claims: [
-          ["aud", "api://billing-api"],
+          ["aud", "billing-api's client ID"],
           ["roles", '<em>["ledger"]</em>'],
-          ["appid", "orders-api"],
-          ["exp", "in 1 hour"],
+          ["azp", "orders-api's client ID"],
+          ["exp", "in about 1 hour"],
         ],
       },
       {
@@ -467,7 +477,7 @@ export const SCENARIOS: Scenario[] = [
         tokenName: "Mesh check",
         claims: [
           ["gate 1", "Sidecar egress, REGISTRY_ONLY"],
-          ["gate 2", "host in the registry"],
+          ["gate 2", "internet hosts only"],
           ["fails as", "blackholed at source"],
         ],
       },
@@ -477,10 +487,10 @@ export const SCENARIOS: Scenario[] = [
         label: "mTLS",
         kind: "gate",
         text: "The callee's Envoy requires a mesh mTLS certificate, then checks that workload is granted. It never reads the token.",
-        who: "Enforced by <b>Istio</b>.",
+        who: "Enforced by <b>Istio</b>, which issues its own certificates.",
         tokenName: "Peer identity",
         claims: [
-          ["principal", SPIFFE],
+          ["principal", MESH_ID],
           ["gate 3", "PeerAuthentication, mTLS"],
           ["gate 4", "AuthorizationPolicy"],
           ["fails as", "RBAC 403"],
@@ -513,7 +523,7 @@ export const SCENARIOS: Scenario[] = [
       ["  scopes: [profile]", "d"],
       ["apiProxies:", "d"],
       ["  - app: orders-api", "d"],
-      ["    path: /api", "d"],
+      ["    path: /api/", "d"],
       ["host: orders.example.dev", "d"],
     ],
     steps: [
@@ -555,20 +565,20 @@ export const SCENARIOS: Scenario[] = [
         tokenName: "On the wire",
         claims: [
           ["code", "in the request body"],
-          ["Host", "orders-api.orders.svc"],
+          ["Host", "orders-api.orders.svc.cluster.local"],
           ["X-Forwarded-Host", "orders.example.dev"],
         ],
       },
       {
         from: "spaWeb",
         to: "envoyO",
-        label: "gates 1-4",
+        label: "mesh gates",
         kind: "gate",
         text: "The call passes the same mesh gates as any other.",
-        who: "Enforced by <b>Istio</b> from apiProxies.",
+        who: "Enforced by <b>Istio</b> from apiProxies and allowedCallers.",
         tokenName: "Mesh check",
         claims: [
-          ["gates", "egress, registry, mTLS, RBAC"],
+          ["gates", "egress, mTLS, RBAC"],
           ["fails as", "502 or RBAC 403"],
         ],
       },
@@ -582,7 +592,7 @@ export const SCENARIOS: Scenario[] = [
         tokenName: "Held by the backend",
         claims: [
           ["code_verifier", "43-128 random chars"],
-          ["left the app", "<em>never</em>"],
+          ["sent to the browser", "<em>never</em>"],
         ],
       },
       {
@@ -596,6 +606,7 @@ export const SCENARIOS: Scenario[] = [
         claims: [
           ["code", "from step 2"],
           ["code_verifier", "<em>raw secret</em>"],
+          ["client_assertion", "the SVID file"],
           ["grant_type", "authorization_code"],
         ],
       },
@@ -608,7 +619,7 @@ export const SCENARIOS: Scenario[] = [
         who: "The backend is the one named in <b>userAuth.client</b>.",
         tokenName: "Entra tokens",
         claims: [
-          ["aud", "api://orders-api"],
+          ["aud", "orders-api's client ID"],
           ["scp", "profile"],
           ["sub", "the signed-in person"],
           ["stored", "server side only"],
@@ -637,14 +648,16 @@ export const SCENARIOS: Scenario[] = [
     yaml: [
       ["orders-api", "c"],
       ["consumes:", "d"],
-      ["  - app: reports-api", "d"],
+      ["  - namespace: reports", "d"],
+      ["    app: reports-api", "d"],
       ["", "c"],
       ["reports-api", "c"],
       ["provides:", "d"],
       ["  - name: exports", "d"],
       ["    auth: user", "d"],
       ["    allowedCallers:", "d"],
-      ["      - app: orders-api", "d"],
+      ["      - namespace: orders", "d"],
+      ["        app: orders-api", "d"],
     ],
     steps: [
       {
@@ -656,7 +669,7 @@ export const SCENARIOS: Scenario[] = [
         who: "The token is <b>for this backend only</b>.",
         tokenName: "User token, at rest",
         claims: [
-          ["aud", "<em>api://orders-api</em>"],
+          ["aud", "<em>orders-api's client ID</em>"],
           ["sub", "the signed-in person"],
           ["scp", "profile"],
         ],
@@ -702,7 +715,7 @@ export const SCENARIOS: Scenario[] = [
           ["grant_type", "jwt-bearer"],
           ["client_assertion", "the SVID file"],
           ["assertion", "the user token"],
-          ["scope", "api://reports-api/.default"],
+          ["scope", "ENTRA_SCOPE_REPORTS_API"],
         ],
       },
       {
@@ -714,7 +727,7 @@ export const SCENARIOS: Scenario[] = [
         who: "Granted by <b>reports-api's allowedCallers</b>.",
         tokenName: "Delegated access token",
         claims: [
-          ["aud", "api://reports-api"],
+          ["aud", "reports-api's client ID"],
           ["sub", "<em>still the person</em>"],
           ["scp", "<em>exports</em>"],
           ["roles", "absent"],
@@ -723,7 +736,7 @@ export const SCENARIOS: Scenario[] = [
       {
         from: "envoyO",
         to: "envoyO",
-        label: "gates 1-4",
+        label: "mesh gates",
         kind: "gate",
         text: "The mesh checks the calling workload and ignores whose token it carries.",
         who: "Enforced by <b>Istio</b>.",
@@ -745,7 +758,7 @@ export const SCENARIOS: Scenario[] = [
         claims: [
           ["scp", "<em>exports</em>  (a string)"],
           ["roles", "absent (an array)"],
-          ["sub", "the person, for the audit log"],
+          ["oid", "the person, for the audit log"],
         ],
       },
     ],
@@ -771,7 +784,7 @@ export const SCENARIOS: Scenario[] = [
         who: "Built by <b>Crossplane</b>. Everything after this is runtime.",
         tokenName: "The trust policy",
         claims: [
-          ["Federated", "https://oidc.mattjarrett.dev"],
+          ["Federated", "oidc.mattjarrett.dev"],
           ["sub", `<em>${SPIFFE}</em>`],
           ["aud", "sts.amazonaws.com"],
           ["policy", "this bucket only"],
@@ -803,7 +816,7 @@ export const SCENARIOS: Scenario[] = [
           ["over", "Workload API, CSI-mounted socket"],
           ["sub", SPIFFE],
           ["aud", "<em>sts.amazonaws.com</em>"],
-          ["exp", "in 5 minutes"],
+          ["exp", "within 1 hour"],
         ],
       },
       {
@@ -855,7 +868,7 @@ export const SCENARIOS: Scenario[] = [
         label: "writes profiles",
         kind: "built",
         text: "The sidecar writes one profile per binding to a shared file.",
-        who: "Credentials stay on the <b>sidecar's</b> side.",
+        who: "The app reads this file and <b>never sees the SVID</b>.",
         tokenName: "At rest",
         claims: [
           ["file", "/aws-credentials/credentials"],
@@ -869,7 +882,7 @@ export const SCENARIOS: Scenario[] = [
         label: "signed request",
         kind: "declared",
         text: "The app calls S3 with a stock SDK using its profile. Its DynamoDB role cannot touch this bucket.",
-        who: "One role per binding, so a compromised pod reaches <b>one resource</b>.",
+        who: "One role per binding, so a compromised pod reaches <b>only what it declared</b>.",
         tokenName: "App code",
         claims: [
           ["env", "AWS_PROFILE_OBJECT_STORAGE_ORDER_DOCS"],

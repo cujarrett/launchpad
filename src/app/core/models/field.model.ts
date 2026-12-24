@@ -23,6 +23,8 @@ export interface FieldDef {
   enumLabels?: string[]
   pattern?: string
   required: boolean
+  /** The API accepts a change to this setting on a running resource. */
+  editable?: boolean
   advanced?: boolean
   connection?: boolean
   refKind?: ResourceKind // only for resource-ref
@@ -40,6 +42,7 @@ export const REF_KIND: Record<string, ResourceKind> = {
   objectStorageRefs: "ObjectStorage",
   topicRef: "Topic",
   subscriptionRef: "Subscription",
+  workflowSpaceRef: "WorkflowSpace",
 }
 
 // Fields hidden when a sibling field has a specific value.
@@ -52,9 +55,15 @@ const HIDDEN_WHEN: Record<string, { key: string; value: unknown }> = {
 // CI-managed or platform-internal fields that app developers never need to touch.
 // secretRef is omitted: binding arbitrary Kubernetes Secrets via the UI is too
 // sensitive - set it directly in the YAML if needed.
-// tlsSecret is omitted: pre-provisioned cert Secrets exist only for the guest
-// demo slots, where the server wires them up itself. Everyone else uses tlsIssuer.
-const HIDDEN_KEYS = new Set(["namespace", "scrapeInterval", "secretRef", "tlsSecret"])
+// userAuth and publicConfig are omitted: they need a matching change outside Launchpad,
+// so they stay in the YAML.
+const HIDDEN_KEYS = new Set([
+  "namespace",
+  "scrapeInterval",
+  "secretRef",
+  "userAuth",
+  "publicConfig",
+])
 
 // Parses the raw OpenAPI parameters schema from the BFF into a flat FieldDef[].
 export function parseSchema(paramsSchema: Record<string, unknown>): FieldDef[] {
@@ -72,10 +81,6 @@ export function parseSchema(paramsSchema: Record<string, unknown>): FieldDef[] {
 // This is a UI-layer decision - do not add x-enumLabels to XRDs.
 const ENUM_LABEL_OVERRIDES: Record<string, Record<string, string>> = {
   size: { xs: "Extra Small", sm: "Small", md: "Medium", lg: "Large" },
-  tlsIssuer: {
-    "local-lab-ca-issuer": "Internal (homelab only)",
-    "letsencrypt-prod": "External (public internet)",
-  },
 }
 
 // Fields behind the "Advanced" toggle. Each has a safe default, or needs the platform team.
@@ -98,6 +103,7 @@ function classifyField(key: string, schema: Record<string, unknown>, required: b
     ...(schema["minimum"] !== undefined ? { minimum: schema["minimum"] as number } : {}),
     pattern: schema["pattern"] as string | undefined,
     required,
+    ...(schema["editable"] ? { editable: true } : {}),
     ...(ADVANCED_KEYS.has(key) ? { advanced: true } : {}),
     ...(HIDDEN_WHEN[key] ? { hiddenWhen: HIDDEN_WHEN[key] } : {}),
   }
@@ -175,7 +181,7 @@ const LABEL_OVERRIDES: Record<string, string> = {
   objectStorageRefs: "Object Storage",
   topicRef: "Topic",
   subscriptionRef: "Subscription",
-  secretRef: "Secret",
+  workflowSpaceRef: "Workflow Space",
   repo: "Source Repository",
 }
 

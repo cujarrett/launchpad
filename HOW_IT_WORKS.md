@@ -29,9 +29,9 @@ Signal update in component state
   ↓
 WorkspaceService HTTP call  →  authInterceptor adds ****** (when available)
   ↓
-POST/GET/DELETE /api/...  →  launchpad-api
+POST/GET/PATCH/DELETE /api/...  →  launchpad-api
   ↓
-SSE /api/status/watch?token={jwt}
+SSE /api/status/watch?ticket={single-use ticket}
   ↓
 SseService Observable<ResourceStatus>
   ↓
@@ -56,12 +56,13 @@ ResourceCard + ProvisioningPipeline + WorkspaceArch rerender
 
 - Root layout (header, auth buttons, router outlet, footer).
 - Reads auth state from `RoleService` signals.
-- Rotates header tagline on a timer.
+- Shows a maintenance page instead when `environment.maintenanceMode` is on.
 
 ### `src/app/app.routes.ts`
 
 - `/` → `Workspaces`
 - `/workspaces/:name` → `WorkspaceDetail`
+- `/how-it-works` → `HowItWorks`
 - `/signed-out` → `SignedOut`
 - `**` redirects to `/`
 
@@ -97,10 +98,9 @@ Notable methods:
 - `getResources(workspace)`
 - `createResource(workspace, payload)`
 - `deleteResource(workspace, name)`
-- `getResourceValues(workspace, name)`
+- `editResource(workspace, name, changes)`
 - Guest methods:
   - `createGuestWorkspace(name)`
-  - `createGuestResource(...)`
   - `patchGuestResourceRefs(...)`
 
 ### `src/app/core/services/schema.service.ts`
@@ -112,7 +112,7 @@ Notable methods:
 ### `src/app/core/services/sse.service.ts`
 
 - Opens EventSource-based status stream.
-- Acquires token first and appends it as query param (`?token=...`) because EventSource cannot set auth headers.
+- Trades the token for a single-use ticket first (`POST /api/status/watch/ticket`) and passes it as `?ticket=...`. EventSource cannot set auth headers, and a used ticket in a log is worthless.
 - Parses event payloads into `ResourceStatus`.
 - Retries stream on failure.
 
@@ -149,7 +149,7 @@ Workspace list page.
 - Loads all workspaces.
 - Splits display into standard workspaces and guest sandboxes.
 - Contributor users can create regular workspaces.
-- Non-contributor users can launch guest workspaces with randomized names.
+- Everyone else picks a demo, and it launches in a guest workspace with a random name.
 - Guest cards show live TTL countdown.
 - `launchGuestWorkspace()` navigates to the new workspace's route immediately after picking a name, without waiting for the create request to finish - the name is validated in-memory server-side before any Git write, so it's safe to assume success. The create call itself fires in the background; a failure (rare - mostly a 409 name race) bounces the user back with the error surfaced.
 
@@ -158,13 +158,12 @@ Workspace list page.
 Main orchestration screen for one workspace.
 
 - Loads resources.
-- The first `loadResources()` call retries up to 6 times (700ms apart) on failure, since the workspace list page now navigates here before the backend has necessarily finished writing the workspace's files. Subsequent refreshes don't retry.
+- The first `loadResources()` call retries for up to about 25 seconds, because the list page opens this one before the files have landed in Git. Later refreshes don't retry.
 - Subscribes to live SSE status and stores by resource name (`statusMap`).
-- Supports cards view and architecture view.
-- Shows provisioning pipeline component while resources move toward ready.
-- Supports resource creation flows:
-  - Contributor flow (full type picker + dynamic form)
-  - Guest flow (`GuestCreate`) with constrained options
+- Shows the workspace map with a card per resource. Picking a box on the map opens its card.
+- Shows progress while resources move toward ready: the pipeline in a regular workspace, the live map in a sandbox.
+- Shows the finished demo in a sandbox (`TryApp` or `TryWorkflow`).
+- Lets a Contributor add resources with the type picker and the dynamic form.
 - Supports workspace deletion when eligible.
 
 ### `src/app/workspaces/resource-card/resource-card.ts`
@@ -174,8 +173,15 @@ One resource card.
 - Displays type, status, and optional message.
 - Expands into edit/view form (`DynamicForm`).
 - Handles resource delete confirmation.
-- Detects preview readiness for API/SPA hosts by probing `/healthz` and emits readiness upward.
+- Detects preview readiness for API/SPA hosts by probing `/readyz` on an Api and `/healthz` on a Spa, and emits readiness upward.
 - In guest API mode, supports integration toggles persisted via `patchGuestResourceRefs`.
+
+### `src/app/workspaces/workspace-list/workspace-list.ts`
+
+The workspace list on the home page.
+
+- Reads address, contents, health and last change from the live status stream.
+- Puts workspaces that need attention first, then the latest change.
 
 ### `src/app/workspaces/provisioning-pipeline/provisioning-pipeline.ts`
 
@@ -189,17 +195,39 @@ Progress visualization component.
 Architecture diagram view.
 
 - Groups resources into columns by kind.
-- Renders dependency edges from references in specs.
+- Draws arrows only from what the files declare: `host`, `apiProxies`, `consumes`, `provides` and the resource references.
+- Points each arrow the way data moves. `consumes` and secrets come in. `provides` and `host` go out. Data stores go both ways, because the platform grants read and write.
+- Marks a call `blocked` when the app it calls doesn't name the caller in `provides`.
+- Shows callers from other workspaces that `provides` lets in.
+- Opens a resource's settings on a click. Wide screens show no separate list.
 - Handles WordPress/CMS layout case specially.
 - Uses live status to color readiness state.
 
 ### `src/app/workspaces/guest-create/guest-create.ts`
 
-Guest-only resource creation helper.
+The demo picker. It offers two demos, `Api` and `WorkflowSpace`, and emits the one picked.
 
-- Restricts kinds available in guest mode.
-- Prevents duplicate kind creation.
-- Offers optional companion resources (SQL/NoSQL/storage/cache/SPA) when creating guest APIs.
+### `src/app/workspaces/rollout-map/rollout-map.ts`
+
+The live map a sandbox shows while it builds. It lights each part as the platform reports it ready, under a running clock.
+
+The clock starts at the click and stops when the cluster saw the last resource become ready. Both times come from the server, so closing the tab changes nothing.
+
+### `src/app/workspaces/try-app/try-app.ts`
+
+The finished API demo. Once the guest opens the app, it reads the store timings from the guest's own API every 5 seconds and shows them beside the platform average.
+
+### `src/app/workspaces/try-workflow/try-workflow.ts`
+
+The finished workflow demo. It runs the same order with and without a workflow, and shows what happens when a server dies.
+
+### `src/app/sandbox-map/sandbox-map.ts`
+
+The home page map of places in the US that sandboxes were launched from. It stays hidden when there are no pins.
+
+### `src/app/how-it-works/`
+
+The animated walkthrough. `topology-map.ts` holds every box, step and example. `topology.ts` draws and plays them.
 
 ---
 
@@ -211,10 +239,11 @@ Runtime form builder used for both create and edit.
 
 - Loads schema fields from `SchemaService`.
 - Loads existing resources to populate connection/reference controls.
-- In edit mode, fetches live values (`getResourceValues`) unless skipped.
-- Supports connection management UI (add/remove resource integrations).
+- In edit mode, starts from the settings in Git and enables only the ones the API marks `editable`.
+- Supports connection management UI (add/remove connections).
 - Supports optional companion creation (`Api ↔ Spa`) in create mode.
-- Submits via `WorkspaceService.createResource(...)`.
+- Creates via `WorkspaceService.createResource(...)`.
+- Saves an edit via `WorkspaceService.editResource(...)`, which sends only the settings that changed.
 
 ---
 
@@ -231,7 +260,7 @@ Runtime form builder used for both create and edit.
 1. **Auth**: redirect-based Entra login establishes account/session.
 2. **Workspace list**: app loads all workspaces; guest and regular are rendered differently.
 3. **Workspace open**: resources load; SSE starts in parallel.
-4. **Create/edit**: schema-driven form submits desired params to API.
+4. **Create/edit**: a new resource sends its settings, and an edit sends only what changed.
 5. **Provisioning**: statuses stream back; cards + pipeline + architecture update reactively.
 6. **Ready**: resources transition to ready; preview links appear when health probes succeed.
 

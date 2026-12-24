@@ -13,11 +13,14 @@ import { toSignal, toObservable } from "@angular/core/rxjs-interop"
 import { NgTemplateOutlet } from "@angular/common"
 import { ReactiveFormsModule, FormGroup, FormControl, Validators } from "@angular/forms"
 import { firstValueFrom, switchMap, catchError, of, timeout } from "rxjs"
-import { FieldDef, FieldKind } from "../../core/models/field.model"
+import { FieldDef, REF_KIND } from "../../core/models/field.model"
 import { httpErrorMessage } from "../../core/http-error"
 import { Resource, ResourceKind } from "../../core/models/workspace.model"
 import { SchemaService } from "../../core/services/schema.service"
 import { WorkspaceService } from "../../core/services/workspace.service"
+
+// A new resource starts without these. They are added to its file in Git.
+const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
 
 @Component({
   selector: "app-dynamic-form",
@@ -27,11 +30,6 @@ import { WorkspaceService } from "../../core/services/workspace.service"
     @if (loading()) {
       <p class="muted">Loading form…</p>
     } @else {
-      @if (valuesLoadError() && mode() === "edit") {
-        <p class="field-error" style="margin-bottom:0.75rem">
-          Could not load live values from cluster - form is showing last-committed defaults.
-        </p>
-      }
       <form [formGroup]="formSig()" (ngSubmit)="submit()">
         @if (mode() !== "edit") {
           <div class="field-group">
@@ -42,111 +40,15 @@ import { WorkspaceService } from "../../core/services/workspace.service"
           </div>
         }
 
-        @if (ciFields().length > 0) {
-          <div class="ci-context">
-            @for (field of ciFields(); track field.key) {
-              <div class="ci-field">
-                <span class="ci-field-label">{{ field.label }}</span>
-                @if (formSig().get(field.key)?.value; as val) {
-                  @if (val.toString().startsWith("http")) {
-                    <a
-                      [href]="val"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="ci-field-link"
-                      >{{ val }}</a
-                    >
-                  } @else {
-                    <code class="ci-field-code">{{ val }}</code>
-                  }
-                } @else {
-                  <span class="muted">-</span>
-                }
-              </div>
-            }
-          </div>
-        }
-
-        <div class="form-fields">
-          @for (field of editableFields(); track field.key) {
-            @if (!fieldIsHidden(field)) {
-              @if (field.kind === "sub-object") {
-                <fieldset class="sub-group" [formGroupName]="field.key">
-                  <legend>{{ field.label }}</legend>
-                  @if (hasEnabledToggle(field)) {
-                    <label class="toggle">
-                      <input type="checkbox" formControlName="enabled" />
-                      Enable {{ field.label }}
-                    </label>
-                  }
-                  @if (!hasEnabledToggle(field) || isSubObjectEnabled(field.key)) {
-                    @for (child of field.children ?? []; track child.key) {
-                      @if (child.key !== "enabled") {
-                        <label>
-                          {{ child.label }}{{ child.required ? " *" : "" }}
-                          @switch (child.kind) {
-                            @case ("select") {
-                              <select [formControlName]="child.key">
-                                @if (!child.required) {
-                                  <option value="">- none -</option>
-                                }
-                                @for (opt of child.enum ?? []; track opt; let i = $index) {
-                                  <option [value]="opt">{{ child.enumLabels?.[i] ?? opt }}</option>
-                                }
-                              </select>
-                            }
-                            @case ("boolean") {
-                              <input type="checkbox" [formControlName]="child.key" />
-                            }
-                            @case ("number") {
-                              <input
-                                type="number"
-                                [min]="child.minimum ?? 0"
-                                [formControlName]="child.key"
-                                [placeholder]="child.default?.toString() ?? ''"
-                              />
-                            }
-                            @default {
-                              <input
-                                type="text"
-                                [formControlName]="child.key"
-                                [placeholder]="child.default?.toString() ?? ''"
-                              />
-                            }
-                          }
-                        </label>
-                      }
-                    }
-                  }
-                </fieldset>
-              } @else {
-                <div class="field-group">
-                  <label>
-                    <span class="field-label-row">
-                      {{ field.label }}{{ field.required ? " *" : "" }}
-                      @if (field.description) {
-                        <span class="hint-icon" [title]="field.description">ⓘ</span>
-                      }
-                    </span>
-                    <ng-container
-                      [ngTemplateOutlet]="fieldInput"
-                      [ngTemplateOutletContext]="{
-                        field: field,
-                        controlName: field.key,
-                        fullControlName: field.key,
-                      }"
-                    />
-                  </label>
-                </div>
-              }
-            }
-          }
-        </div>
+        <ng-container
+          [ngTemplateOutlet]="fieldList"
+          [ngTemplateOutletContext]="{ list: editableFields() }"
+        />
 
         @if (connectionFields().length > 0 && (!readonly() || shownConnectionFields().length > 0)) {
           <div class="connections-section">
             <div class="connections-header">
-              <span class="connections-label">Resource Integrations</span>
+              <span class="connections-label">Connections</span>
               @if (
                 availableConnectionFields().length > 0 && (!readonly() || connectionsEditable())
               ) {
@@ -305,16 +207,6 @@ import { WorkspaceService } from "../../core/services/workspace.service"
                     <input #cHost type="text" (input)="companionHost.set(cHost.value)" />
                   </label>
                 </div>
-                <div class="field-group">
-                  <label>
-                    TLS Issuer
-                    <select #cTls (change)="companionTlsIssuer.set(cTls.value)">
-                      <option value="letsencrypt-prod">letsencrypt-prod</option>
-                      <option value="letsencrypt-staging">letsencrypt-staging</option>
-                      <option value="local-lab-ca-issuer">local-lab-ca-issuer</option>
-                    </select>
-                  </label>
-                </div>
               } @else {
                 <div class="field-group">
                   <label>
@@ -344,10 +236,15 @@ import { WorkspaceService } from "../../core/services/workspace.service"
         }
 
         <div class="form-actions">
-          @if (!readonly()) {
+          @if (!readonly() && (mode() === "create" || anyEditable())) {
             <button
               type="submit"
-              [disabled]="formSig().invalid || submitting() || !companionValid()"
+              [disabled]="
+                formSig().invalid ||
+                submitting() ||
+                !companionValid() ||
+                (mode() === 'edit' && !hasChanges())
+              "
             >
               {{
                 submitting()
@@ -367,6 +264,121 @@ import { WorkspaceService } from "../../core/services/workspace.service"
         @if (saveError()) {
           <p class="field-error" style="margin-top: 0.5rem">{{ saveError() }}</p>
         }
+
+        @if (fixedFields().length > 0 || ciFields().length > 0) {
+          <details class="advanced-fields" [open]="!anyEditable()">
+            <summary>Set in Git</summary>
+            @if (ciFields().length > 0) {
+              <div class="ci-context">
+                @for (field of ciFields(); track field.key) {
+                  <div class="ci-field">
+                    <span class="ci-field-label">{{ field.label }}</span>
+                    @if (formSig().get(field.key)?.value; as val) {
+                      @if (val.toString().startsWith("http")) {
+                        <a
+                          [href]="val"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="ci-field-link"
+                          >{{ val }}</a
+                        >
+                      } @else {
+                        <code class="ci-field-code">{{ val }}</code>
+                      }
+                    } @else {
+                      <span class="muted">-</span>
+                    }
+                  </div>
+                }
+              </div>
+            }
+
+            <ng-container
+              [ngTemplateOutlet]="fieldList"
+              [ngTemplateOutletContext]="{ list: fixedFields() }"
+            />
+          </details>
+        }
+
+        <ng-template #fieldList let-list="list">
+          <div class="form-fields">
+            @for (field of $any(list); track field.key) {
+              @if (!fieldIsHidden(field)) {
+                @if (field.kind === "sub-object") {
+                  <fieldset class="sub-group" [formGroupName]="field.key">
+                    <legend>{{ field.label }}</legend>
+                    @if (hasEnabledToggle(field)) {
+                      <label class="toggle">
+                        <input type="checkbox" formControlName="enabled" />
+                        Enable {{ field.label }}
+                      </label>
+                    }
+                    @if (!hasEnabledToggle(field) || isSubObjectEnabled(field.key)) {
+                      @for (child of field.children ?? []; track child.key) {
+                        @if (child.key !== "enabled") {
+                          <label>
+                            {{ child.label }}{{ child.required ? " *" : "" }}
+                            @switch (child.kind) {
+                              @case ("select") {
+                                <select [formControlName]="child.key">
+                                  @if (!child.required) {
+                                    <option value="">- none -</option>
+                                  }
+                                  @for (opt of child.enum ?? []; track opt; let i = $index) {
+                                    <option [value]="opt">
+                                      {{ child.enumLabels?.[i] ?? opt }}
+                                    </option>
+                                  }
+                                </select>
+                              }
+                              @case ("boolean") {
+                                <input type="checkbox" [formControlName]="child.key" />
+                              }
+                              @case ("number") {
+                                <input
+                                  type="number"
+                                  [min]="child.minimum ?? 0"
+                                  [formControlName]="child.key"
+                                  [placeholder]="child.default?.toString() ?? ''"
+                                />
+                              }
+                              @default {
+                                <input
+                                  type="text"
+                                  [formControlName]="child.key"
+                                  [placeholder]="child.default?.toString() ?? ''"
+                                />
+                              }
+                            }
+                          </label>
+                        }
+                      }
+                    }
+                  </fieldset>
+                } @else {
+                  <div class="field-group">
+                    <label>
+                      <span class="field-label-row">
+                        {{ field.label }}{{ field.required ? " *" : "" }}
+                        @if (field.description) {
+                          <span class="hint-icon" [title]="field.description">ⓘ</span>
+                        }
+                      </span>
+                      <ng-container
+                        [ngTemplateOutlet]="fieldInput"
+                        [ngTemplateOutletContext]="{
+                          field: field,
+                          controlName: field.key,
+                          fullControlName: field.key,
+                        }"
+                      />
+                    </label>
+                  </div>
+                }
+              }
+            }
+          </div>
+        </ng-template>
 
         <ng-template
           #fieldInput
@@ -389,12 +401,32 @@ import { WorkspaceService } from "../../core/services/workspace.service"
               <input type="checkbox" [formControlName]="controlName" />
             }
             @case ("number") {
-              <input
-                type="number"
-                [min]="field.minimum ?? 0"
-                [formControlName]="controlName"
-                [placeholder]="field.default?.toString() ?? ''"
-              />
+              <div class="stepper">
+                <input
+                  type="number"
+                  [min]="field.minimum ?? 0"
+                  [formControlName]="controlName"
+                  [placeholder]="field.default?.toString() ?? ''"
+                />
+                @if (formSig().get(fullControlName)?.enabled) {
+                  <button
+                    type="button"
+                    class="secondary"
+                    [attr.aria-label]="'Decrease ' + field.label"
+                    (click)="step(field, fullControlName, -1)"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary"
+                    [attr.aria-label]="'Increase ' + field.label"
+                    (click)="step(field, fullControlName, 1)"
+                  >
+                    +
+                  </button>
+                }
+              </div>
             }
             @case ("array") {
               <textarea
@@ -456,12 +488,10 @@ export class DynamicForm implements OnInit {
   readonly readonly = input<boolean>(false)
   /** When true, the connections section remains editable even in readonly mode (guest sandbox). */
   readonly connectionsEditable = input<boolean>(false)
-  /** Live spec.parameters from the cluster, used to pre-populate in edit mode. */
+  /** The resource's settings from Git, used to pre-populate in edit mode. */
   readonly initialValues = input<Record<string, unknown> | null>(null)
   /** When set, the name field is pre-filled and made read-only. */
   readonly resourceName = input<string | null>(null)
-  /** When true, skips the live-values fetch (e.g. resource not yet on cluster). */
-  readonly skipLiveValues = input<boolean>(false)
 
   readonly created = output<void>()
   readonly cancelled = output<void>()
@@ -487,13 +517,26 @@ export class DynamicForm implements OnInit {
     (this.fields() ?? []).filter((f) => !f.advanced && !f.connection),
   )
   protected readonly ciFields = computed(() =>
-    this.normalFields().filter((f) => f.kind === "display"),
+    this.normalFields().filter((f) => f.kind === "display" && this.mode() === "edit"),
   )
   protected readonly editableFields = computed(() =>
-    this.normalFields().filter((f) => f.kind !== "display"),
+    this.mode() === "create"
+      ? this.normalFields()
+          .filter((f) => f.kind !== "object-array")
+          .sort((a, b) => Number(b.required) - Number(a.required))
+      : this.normalFields().filter((f) => f.editable),
   )
+  // Shown for reference on a running resource. They change in the workspace's Git files.
+  protected readonly fixedFields = computed(() =>
+    this.mode() === "create"
+      ? []
+      : (this.fields() ?? []).filter((f) => !f.editable && !f.connection && f.kind !== "display"),
+  )
+  protected readonly anyEditable = computed(() => (this.fields() ?? []).some((f) => f.editable))
   protected readonly advancedFields = computed(() =>
-    (this.fields() ?? []).filter((f) => f.advanced),
+    (this.fields() ?? []).filter((f) =>
+      this.mode() === "create" ? f.advanced && !SET_IN_GIT.has(f.key) : f.advanced && f.editable,
+    ),
   )
 
   protected readonly connectionFields = computed(() =>
@@ -544,11 +587,10 @@ export class DynamicForm implements OnInit {
     })
   })
 
-  // null = values not yet loaded; {} = loaded (may have valuesLoadError)
+  // null until the workspace's other resources are loaded too.
   private readonly loadedValues = signal<Record<string, unknown> | null>(null)
 
   protected readonly existingResources = signal<Resource[]>([])
-  protected readonly valuesLoadError = signal(false)
   protected readonly submitting = signal(false)
   protected readonly saveError = signal<string | null>(null)
 
@@ -564,7 +606,6 @@ export class DynamicForm implements OnInit {
   protected readonly companionName = signal("")
   protected readonly companionImage = signal("")
   protected readonly companionHost = signal("")
-  protected readonly companionTlsIssuer = signal("letsencrypt-prod")
   protected readonly companionPort = signal(8080)
   protected readonly companionReplicas = signal(1)
   protected readonly companionValid = computed(() => {
@@ -581,6 +622,9 @@ export class DynamicForm implements OnInit {
     () => this.fields() === undefined || this.loadedValues() === null,
   )
 
+  // What the form held when it opened, so a save sends only the difference.
+  private before: Record<string, unknown> = {}
+
   // FormGroup derived from fields + values; memoized by computed so it's only rebuilt once
   protected readonly formSig = computed<FormGroup>(() => {
     const fields = this.fields()
@@ -589,6 +633,11 @@ export class DynamicForm implements OnInit {
       return new FormGroup({ __name: new FormControl("", Validators.required) })
     }
     const form = buildForm(fields, values, this.resourceName())
+    // A new API marks what can change. Everything else shows its value and stays put.
+    if (this.mode() === "edit") {
+      for (const f of fields) if (!f.editable) form.get(f.key)?.disable()
+    }
+    this.before = buildParams(form.getRawValue(), fields)
     if (this.readonly()) {
       form.disable()
       if (this.connectionsEditable()) {
@@ -601,29 +650,12 @@ export class DynamicForm implements OnInit {
   })
 
   async ngOnInit() {
-    const valuesPromise: Promise<Record<string, unknown>> =
-      this.mode() === "edit" && this.resourceName() && !this.skipLiveValues()
-        ? firstValueFrom(
-            this.workspaceService.getResourceValues(
-              this.workspace(),
-              this.resourceName()!,
-              this.kind(),
-            ),
-          ).catch((): Record<string, unknown> => {
-            this.valuesLoadError.set(true)
-            return {}
-          })
-        : Promise.resolve(this.initialValues() ?? {})
-
-    const [resources, values] = await Promise.all([
-      firstValueFrom(
-        this.workspaceService.getResources(this.workspace()).pipe(timeout(8000)),
-      ).catch((): Resource[] => []),
-      valuesPromise,
-    ])
+    const resources = await firstValueFrom(
+      this.workspaceService.getResources(this.workspace()).pipe(timeout(8000)),
+    ).catch((): Resource[] => [])
 
     this.existingResources.set(resources)
-    this.loadedValues.set(values)
+    this.loadedValues.set(this.initialValues() ?? {})
   }
 
   protected hasEnabledToggle(field: FieldDef): boolean {
@@ -632,9 +664,6 @@ export class DynamicForm implements OnInit {
 
   protected isSubObjectEnabled(key: string): boolean {
     if (this.formSig().get(`${key}.enabled`)?.value === true) return true
-    // In edit mode, if the API failed to return values, fall back to showing
-    // all sub-object fields so the user isn't silently shown stale defaults.
-    if (this.mode() === "edit" && this.valuesLoadError()) return true
     return false
   }
 
@@ -691,12 +720,39 @@ export class DynamicForm implements OnInit {
     })
   }
 
+  protected step(field: FieldDef, controlName: string, by: number) {
+    const control = this.formSig().get(controlName)
+    const now = Number(control?.value || field.default || 0)
+    control?.setValue(Math.max(field.minimum ?? 0, now + by))
+    control?.markAsDirty()
+  }
+
+  private changes(): Record<string, unknown> {
+    const after = buildParams(this.formSig().getRawValue(), this.fields() ?? [])
+    return changedParams(this.before, after, this.initialValues() ?? {}, this.existingResources())
+  }
+
+  protected hasChanges(): boolean {
+    return Object.keys(this.changes()).length > 0
+  }
+
   async submit() {
     if (this.formSig().invalid) return
     if (!this.companionValid()) return
     this.submitting.set(true)
     this.saveError.set(null)
     try {
+      if (this.mode() === "edit") {
+        await firstValueFrom(
+          this.workspaceService.editResource(
+            this.workspace(),
+            this.resourceName()!,
+            this.changes(),
+          ),
+        )
+        this.created.emit()
+        return
+      }
       const raw = this.formSig().getRawValue() as Record<string, unknown>
       const name = raw["__name"] as string
       const params = buildParams(raw, this.fields() ?? [])
@@ -711,7 +767,6 @@ export class DynamicForm implements OnInit {
         }
         if (ck === "Spa") {
           cparams["host"] = this.companionHost().trim()
-          cparams["tlsIssuer"] = this.companionTlsIssuer()
         } else {
           cparams["port"] = this.companionPort()
         }
@@ -755,7 +810,7 @@ function buildForm(
         sub[child.key] = makeControl(child, subInitial[child.key])
       }
       controls[field.key] = new FormGroup(sub)
-    } else if (field.kind === "display") {
+    } else if (field.kind === "display" && name) {
       controls[field.key] = new FormControl({ value: initial[field.key] ?? "", disabled: true })
     } else {
       controls[field.key] = makeControl(field, initial[field.key])
@@ -873,4 +928,41 @@ function buildParams(raw: Record<string, unknown>, fields: FieldDef[]): Record<s
   }
 
   return params
+}
+
+// The settings that differ, in the shape the YAML file uses. null removes a setting.
+export function changedParams(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  original: Record<string, unknown>,
+  resources: Resource[],
+): Record<string, unknown> {
+  const changes: Record<string, unknown> = {}
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue
+    if (!(key in REF_KIND)) {
+      changes[key] = after[key] ?? null
+      continue
+    }
+    const name = after[key] as string | undefined
+    const listed = original[key]
+    if (key.endsWith("Refs")) {
+      // The form shows the first one. Any others stay as they are.
+      const rest = Array.isArray(listed) ? listed.slice(1) : []
+      const list = name ? [{ name }, ...rest] : rest
+      changes[key] = list.length > 0 ? list : null
+    } else if (!name) {
+      changes[key] = null
+    } else {
+      // A binding has to name the same backend as the resource it points at.
+      const backend = resources.find((r) => r.kind === REF_KIND[key] && r.name === name)?.spec[
+        "backend"
+      ]
+      changes[key] =
+        key === "sqlRef" || key === "workflowSpaceRef"
+          ? { name, backend: backend ?? "private-cloud" }
+          : { name }
+    }
+  }
+  return changes
 }
