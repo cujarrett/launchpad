@@ -30,8 +30,14 @@ import { timeAgo, workspaceRows } from "./workspace-rows"
       <div class="row" [class.broken]="row.problem">
         <a class="name" [routerLink]="['/workspaces', row.name]">{{ row.name }}</a>
         @if (row.host) {
-          <a class="host" [href]="'https://' + row.host" target="_blank" rel="noopener noreferrer"
-            >{{ row.host }} ↗</a
+          <a
+            class="host"
+            [href]="'https://' + row.host"
+            [title]="row.host"
+            [attr.aria-label]="'Open ' + row.host"
+            target="_blank"
+            rel="noopener noreferrer"
+            >↗</a
           >
         }
         <span class="kinds">
@@ -113,15 +119,13 @@ import { timeAgo, workspaceRows } from "./workspace-rows"
       z-index: 1;
       grid-column: 2;
       justify-self: start;
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: 0.875rem;
+      margin-left: -0.75rem;
+      padding: 0.25rem 0.75rem;
       color: var(--color-text-muted);
     }
     .host:hover {
       color: var(--color-text);
+      text-decoration: none;
     }
     .kinds {
       grid-column: 3;
@@ -161,24 +165,19 @@ import { timeAgo, workspaceRows } from "./workspace-rows"
     }
     @media (max-width: 767px) {
       .row {
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: auto minmax(0, 1fr) auto;
         min-height: 2.75rem;
         padding: 0.6rem 0.75rem;
       }
-      .host,
       .problem {
-        grid-column: 1 / -1;
         grid-row: 2;
-      }
-      .problem {
-        grid-row: 3;
         white-space: normal;
       }
       .kinds {
         display: none;
       }
       .when {
-        grid-column: 2;
+        grid-column: 3;
         grid-row: 1;
       }
     }
@@ -189,6 +188,7 @@ export class WorkspaceList implements OnInit, OnDestroy {
   readonly find = input("")
   // Rows shown before "Show more". 0 shows every row.
   readonly limit = input(0)
+  readonly showProblems = input(false)
 
   private readonly sse = inject(SseService)
   private sub?: Subscription
@@ -201,9 +201,12 @@ export class WorkspaceList implements OnInit, OnDestroy {
 
   private readonly matches = computed(() => {
     const find = this.find().trim().toLowerCase()
-    return workspaceRows(this.workspaces(), this.statuses(), this.now()).filter((row) =>
-      `${row.name} ${row.host ?? ""}`.toLowerCase().includes(find),
-    )
+    return workspaceRows(
+      this.workspaces(),
+      this.statuses(),
+      this.now(),
+      this.showProblems(),
+    ).filter((row) => `${row.name} ${row.host ?? ""}`.toLowerCase().includes(find))
   })
   protected readonly shown = computed(() =>
     this.limit() && !this.all() && !this.find()

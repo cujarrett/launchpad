@@ -19,10 +19,12 @@ export interface WorkspaceRow {
 }
 
 // One row per workspace. Broken ones come first, then the latest change.
+// Visitors can't fix a problem, so they get the plain list.
 export function workspaceRows(
   workspaces: Workspace[],
   statuses: ResourceStatus[],
   now: number,
+  showProblems: boolean,
 ): WorkspaceRow[] {
   return workspaces
     .map(({ name }) => {
@@ -47,7 +49,7 @@ export function workspaceRows(
           .map(([kind, count]) => ({ kind, count }))
           .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)),
         changedAt,
-        problem: failing && !deploying ? reason(failing) : undefined,
+        problem: showProblems && failing && !deploying ? reason(failing) : undefined,
         deploying,
       }
     })

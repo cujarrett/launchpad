@@ -227,6 +227,7 @@ function pickGuestName(
             [workspaces]="myWorkspaces()"
             [find]="find()"
             [limit]="roleService.isContributor() ? 0 : visitorLimit"
+            [showProblems]="roleService.isContributor()"
           />
         }
       }

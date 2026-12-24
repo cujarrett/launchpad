@@ -256,12 +256,8 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
             />
           </div>
           <!-- The demo appears once the sandbox is ready, and is then the thing to do. -->
-          @if (isGuest() && liveApp(); as app) {
-            <app-try-app
-              [appHost]="app.host"
-              [apiHost]="app.apiHost"
-              [elapsed]="pipeline()?.totalDuration() ?? null"
-            />
+          @if (isGuest() && liveApp(); as host) {
+            <app-try-app [appHost]="host" [elapsed]="pipeline()?.totalDuration() ?? null" />
           }
           @if (isGuest() && workflowDemo(); as demo) {
             <app-try-workflow
@@ -280,7 +276,6 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               [done]="!pipelineActive() && resources().length > 0"
               [elapsed]="pipeline()?.totalDuration() ?? null"
               [stages]="pipeline()?.stages() ?? []"
-              [eta]="pipeline()?.totalEta() ?? ''"
               [waiting]="pipeline()?.waiting() ?? ''"
             />
           }
@@ -580,12 +575,9 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   protected readonly liveApp = computed(() => {
     const resources = this.resources()
     if (!this.readyToTry() || resources.some((r) => r.kind === "WorkflowSpace")) return null
-    const withHost = (kind: string) =>
-      resources.find((r) => r.kind === kind && typeof r.spec["host"] === "string")
-    const api = withHost("Api")
-    if (!api) return null
-    const apiHost = api.spec["host"] as string
-    return { host: (withHost("Spa")?.spec["host"] as string | undefined) ?? apiHost, apiHost }
+    const host = (kind: string) =>
+      resources.find((r) => r.kind === kind)?.spec["host"] as string | undefined
+    return host("Spa") ?? host("Api") ?? null
   })
 
   // A WorkflowSpace sandbox's Api runs the demo.

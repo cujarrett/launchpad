@@ -7,7 +7,7 @@ export type FieldKind =
   | "boolean"
   | "select"
   | "array"
-  | "object-array" // array of objects (consumes, provides, apiProxies) - shown, not edited
+  | "object-array" // array of objects (consumes, provides, apiProxies)
   | "display" // read-only value shown as a link/label, not an input
   | "resource-ref" // *Ref objects - rendered as a dropdown of existing tenant resources
   | "sub-object" // nested object (e.g. cache, apiProxy) - rendered as a toggled sub-group
@@ -28,7 +28,7 @@ export interface FieldDef {
   advanced?: boolean
   connection?: boolean
   refKind?: ResourceKind // only for resource-ref
-  children?: FieldDef[] // only for sub-object
+  children?: FieldDef[] // only for sub-object and object-array
   /** Hide this field when a sibling field has the given value. */
   hiddenWhen?: { key: string; value: unknown }
 }
@@ -54,7 +54,7 @@ const HIDDEN_WHEN: Record<string, { key: string; value: unknown }> = {
 // Fields excluded from the Launchpad UI entirely.
 // CI-managed or platform-internal fields that app developers never need to touch.
 // secretRef is omitted: binding arbitrary Kubernetes Secrets via the UI is too
-// sensitive - set it directly in the YAML if needed.
+// sensitive, so it stays in the YAML.
 // userAuth and publicConfig are omitted: they need a matching change outside Launchpad,
 // so they stay in the YAML.
 const HIDDEN_KEYS = new Set([
@@ -92,6 +92,12 @@ const ADVANCED_KEYS = new Set([
   "callsClusterApi",
   "port",
   "configFrom",
+  "managedSecretRefs",
+  "consumes",
+  "provides",
+  "apiProxies",
+  "slo",
+  "repo",
 ])
 
 function classifyField(key: string, schema: Record<string, unknown>, required: boolean): FieldDef {
@@ -117,11 +123,7 @@ function classifyField(key: string, schema: Record<string, unknown>, required: b
   }
 
   if (schema["type"] === "object") {
-    const childProps = (schema["properties"] ?? {}) as Record<string, unknown>
-    const childRequired = (schema["required"] ?? []) as string[]
-    const children = Object.entries(childProps).map(([k, s]) =>
-      classifyField(k, s as Record<string, unknown>, childRequired.includes(k)),
-    )
+    const children = childFields(schema)
     const hasEnabledChild = children.some((c) => c.key === "enabled" && c.kind === "boolean")
     return {
       ...base,
@@ -132,11 +134,9 @@ function classifyField(key: string, schema: Record<string, unknown>, required: b
   }
 
   if (schema["type"] === "array") {
-    // Arrays of objects (consumes, provides, apiProxies) can't survive the
-    // newline-joined textarea a scalar array uses - join() would stringify each
-    // entry to "[object Object]" and saving would write that back to the XR.
     const items = (schema["items"] ?? {}) as Record<string, unknown>
-    if (items["type"] === "object") return { ...base, kind: "object-array" }
+    if (items["type"] === "object")
+      return { ...base, kind: "object-array", children: childFields(items) }
     return { ...base, kind: "array" }
   }
 
@@ -151,11 +151,18 @@ function classifyField(key: string, schema: Record<string, unknown>, required: b
     return { ...base, kind: "boolean" }
   }
 
-  if (schema["type"] === "integer") {
+  if (schema["type"] === "integer" || schema["type"] === "number") {
     return { ...base, kind: "number" }
   }
 
   return { ...base, kind: "text" }
+}
+
+function childFields(schema: Record<string, unknown>): FieldDef[] {
+  const required = (schema["required"] ?? []) as string[]
+  return Object.entries((schema["properties"] ?? {}) as Record<string, unknown>).map(([k, s]) =>
+    classifyField(k, s as Record<string, unknown>, required.includes(k)),
+  )
 }
 
 const ACRONYMS = new Set([

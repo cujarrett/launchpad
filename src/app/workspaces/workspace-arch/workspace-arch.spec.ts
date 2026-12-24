@@ -404,7 +404,7 @@ describe("WorkspaceArch", () => {
     const names = [...el.querySelectorAll(".arch-node-name")].map((n) => n.textContent?.trim())
     expect(names).toContain("api.example.com")
     expect(names).toContain("monitoring")
-    expect(el.querySelector(".arch-boundary-label")?.textContent?.trim()).toBe("foo workspace")
+    expect(el.querySelector(".arch-boundary-label")?.textContent?.trim()).toBe("This workspace")
   })
 
   it("links a federated graph to its APIs, with the whole boundary inside the canvas", async () => {

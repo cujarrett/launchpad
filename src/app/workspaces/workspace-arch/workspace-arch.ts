@@ -52,7 +52,7 @@ const PORT_STEP = 11
 const MIN_SCALE = 0.6
 // Narrower than this, every box goes in one column, so a phone shows the whole map.
 const STACK_BELOW = 560
-// Between boxes inside the workspace and boxes outside it, with room for the workspace name.
+// Between boxes inside the workspace and boxes outside it, with room for the label.
 const STACK_GROUP_GAP = 46
 // An app that calls more sites than this gets one box for all of them.
 const MAX_SITES = 4
@@ -171,7 +171,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                     rx="14"
                   />
                   <text class="arch-boundary-label" [attr.x]="b.x + 10" [attr.y]="b.y - 8">
-                    {{ stacked() ? "" : workspace() }} workspace
+                    This workspace
                   </text>
                 }
                 <defs>
@@ -833,7 +833,7 @@ export class WorkspaceArch {
         const options = [
           { base: bottom + LANE_GAP, side: 1 },
           ...boxes.slice(1).map((b, i) => ({ base: (boxes[i].y + NODE_H + b.y) / 2, side: 0 })),
-          // Above needs room, because the workspace name sits there.
+          // Above needs room, because the boundary label sits there.
           ...(top - LANE_GAP > PAD_TOP ? [{ base: top - LANE_GAP, side: -1 }] : []),
         ]
         const best = options.reduce((a, b) =>

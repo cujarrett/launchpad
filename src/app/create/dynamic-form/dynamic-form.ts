@@ -11,20 +11,27 @@ import {
 } from "@angular/core"
 import { toSignal, toObservable } from "@angular/core/rxjs-interop"
 import { NgTemplateOutlet } from "@angular/common"
-import { ReactiveFormsModule, FormGroup, FormControl, Validators } from "@angular/forms"
+import {
+  ReactiveFormsModule,
+  AbstractControl,
+  FormGroup,
+  FormControl,
+  Validators,
+} from "@angular/forms"
 import { firstValueFrom, switchMap, catchError, of, timeout } from "rxjs"
 import { FieldDef, REF_KIND } from "../../core/models/field.model"
 import { httpErrorMessage } from "../../core/http-error"
 import { Resource, ResourceKind } from "../../core/models/workspace.model"
+import { EntryList, entriesValid } from "./entry-list"
 import { SchemaService } from "../../core/services/schema.service"
 import { WorkspaceService } from "../../core/services/workspace.service"
 
-// A new resource starts without these. They are added to its file in Git.
-const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
+// A new resource starts without these. They are added once it exists.
+const EDIT_ONLY = new Set(["configFrom", "callsClusterApi", "slo"])
 
 @Component({
   selector: "app-dynamic-form",
-  imports: [ReactiveFormsModule, NgTemplateOutlet],
+  imports: [ReactiveFormsModule, NgTemplateOutlet, EntryList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (loading()) {
@@ -142,31 +149,38 @@ const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
           </div>
         }
 
-        @if (advancedFields().length > 0) {
-          <details class="advanced-fields">
+        @if (advancedFields().length > 0 || ciFields().length > 0) {
+          <details class="advanced-fields" [open]="mode() === 'edit' && !anyEditable()">
             <summary>Advanced</summary>
-            <div class="form-fields">
-              @for (field of advancedFields(); track field.key) {
-                <div class="field-group">
-                  <label>
-                    <span class="field-label-row">
-                      {{ field.label }}{{ field.required ? " *" : "" }}
-                      @if (field.description) {
-                        <span class="hint-icon" [title]="field.description">ⓘ</span>
+            @if (ciFields().length > 0) {
+              <div class="ci-context">
+                @for (field of ciFields(); track field.key) {
+                  <div class="ci-field">
+                    <span class="ci-field-label">{{ field.label }}</span>
+                    @if (formSig().get(field.key)?.value; as val) {
+                      @if (val.toString().startsWith("http")) {
+                        <a
+                          [href]="val"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="ci-field-link"
+                          >{{ val }}</a
+                        >
+                      } @else {
+                        <code class="ci-field-code">{{ val }}</code>
                       }
-                    </span>
-                    <ng-container
-                      [ngTemplateOutlet]="fieldInput"
-                      [ngTemplateOutletContext]="{
-                        field: field,
-                        controlName: field.key,
-                        fullControlName: field.key,
-                      }"
-                    />
-                  </label>
-                </div>
-              }
-            </div>
+                    } @else {
+                      <span class="muted">-</span>
+                    }
+                  </div>
+                }
+              </div>
+            }
+
+            <ng-container
+              [ngTemplateOutlet]="fieldList"
+              [ngTemplateOutletContext]="{ list: advancedFields() }"
+            />
           </details>
         }
 
@@ -265,41 +279,6 @@ const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
           <p class="field-error" style="margin-top: 0.5rem">{{ saveError() }}</p>
         }
 
-        @if (fixedFields().length > 0 || ciFields().length > 0) {
-          <details class="advanced-fields" [open]="!anyEditable()">
-            <summary>Set in Git</summary>
-            @if (ciFields().length > 0) {
-              <div class="ci-context">
-                @for (field of ciFields(); track field.key) {
-                  <div class="ci-field">
-                    <span class="ci-field-label">{{ field.label }}</span>
-                    @if (formSig().get(field.key)?.value; as val) {
-                      @if (val.toString().startsWith("http")) {
-                        <a
-                          [href]="val"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="ci-field-link"
-                          >{{ val }}</a
-                        >
-                      } @else {
-                        <code class="ci-field-code">{{ val }}</code>
-                      }
-                    } @else {
-                      <span class="muted">-</span>
-                    }
-                  </div>
-                }
-              </div>
-            }
-
-            <ng-container
-              [ngTemplateOutlet]="fieldList"
-              [ngTemplateOutletContext]="{ list: fixedFields() }"
-            />
-          </details>
-        }
-
         <ng-template #fieldList let-list="list">
           <div class="form-fields">
             @for (field of $any(list); track field.key) {
@@ -325,7 +304,7 @@ const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
                                     <option value="">- none -</option>
                                   }
                                   @for (opt of child.enum ?? []; track opt; let i = $index) {
-                                    <option [value]="opt">
+                                    <option [ngValue]="opt">
                                       {{ child.enumLabels?.[i] ?? opt }}
                                     </option>
                                   }
@@ -338,6 +317,7 @@ const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
                                 <input
                                   type="number"
                                   [min]="child.minimum ?? 0"
+                                  step="any"
                                   [formControlName]="child.key"
                                   [placeholder]="child.default?.toString() ?? ''"
                                 />
@@ -355,6 +335,24 @@ const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
                       }
                     }
                   </fieldset>
+                } @else if (field.kind === "object-array") {
+                  <!-- No label element here. A click on one would press the first button in the list. -->
+                  <div class="field-group wide">
+                    <span class="field-label-row">
+                      {{ field.label }}
+                      @if (field.description) {
+                        <span class="hint-icon" [title]="field.description">ⓘ</span>
+                      }
+                    </span>
+                    <ng-container
+                      [ngTemplateOutlet]="fieldInput"
+                      [ngTemplateOutletContext]="{
+                        field: field,
+                        controlName: field.key,
+                        fullControlName: field.key,
+                      }"
+                    />
+                  </div>
                 } @else {
                   <div class="field-group">
                     <label>
@@ -437,7 +435,13 @@ const SET_IN_GIT = new Set(["configFrom", "callsClusterApi"])
             }
             @case ("object-array") {
               @let entries = objectEntries(fullControlName);
-              @if (entries.length === 0) {
+              @if (formSig().get(fullControlName)?.enabled) {
+                <app-entry-list
+                  [fields]="field.children ?? []"
+                  [value]="formSig().get(fullControlName)?.value || []"
+                  (changed)="formSig().get(fullControlName)?.setValue($event)"
+                />
+              } @else if (entries.length === 0) {
                 <p class="obj-empty">None declared</p>
               } @else {
                 <ul class="obj-list">
@@ -517,26 +521,25 @@ export class DynamicForm implements OnInit {
     (this.fields() ?? []).filter((f) => !f.advanced && !f.connection),
   )
   protected readonly ciFields = computed(() =>
-    this.normalFields().filter((f) => f.kind === "display" && this.mode() === "edit"),
+    (this.fields() ?? []).filter(
+      (f) => f.kind === "display" && this.mode() === "edit" && (this.readonly() || !f.editable),
+    ),
   )
   protected readonly editableFields = computed(() =>
     this.mode() === "create"
-      ? this.normalFields()
-          .filter((f) => f.kind !== "object-array")
-          .sort((a, b) => Number(b.required) - Number(a.required))
+      ? this.normalFields().sort((a, b) => Number(b.required) - Number(a.required))
       : this.normalFields().filter((f) => f.editable),
   )
-  // Shown for reference on a running resource. They change in the workspace's Git files.
-  protected readonly fixedFields = computed(() =>
-    this.mode() === "create"
-      ? []
-      : (this.fields() ?? []).filter((f) => !f.editable && !f.connection && f.kind !== "display"),
-  )
   protected readonly anyEditable = computed(() => (this.fields() ?? []).some((f) => f.editable))
+  // On a running resource, settings that can no longer change come last, for reference.
   protected readonly advancedFields = computed(() =>
-    (this.fields() ?? []).filter((f) =>
-      this.mode() === "create" ? f.advanced && !SET_IN_GIT.has(f.key) : f.advanced && f.editable,
-    ),
+    (this.fields() ?? [])
+      .filter((f) =>
+        this.mode() === "create"
+          ? f.advanced && f.kind !== "object-array" && !EDIT_ONLY.has(f.key)
+          : (f.advanced || !f.editable) && !f.connection && !this.ciFields().includes(f),
+      )
+      .sort((a, b) => Number(!!b.editable) - Number(!!a.editable)),
   )
 
   protected readonly connectionFields = computed(() =>
@@ -810,7 +813,7 @@ function buildForm(
         sub[child.key] = makeControl(child, subInitial[child.key])
       }
       controls[field.key] = new FormGroup(sub)
-    } else if (field.kind === "display" && name) {
+    } else if (field.kind === "display" && name && !field.editable) {
       controls[field.key] = new FormControl({ value: initial[field.key] ?? "", disabled: true })
     } else {
       controls[field.key] = makeControl(field, initial[field.key])
@@ -874,7 +877,7 @@ function makeControl(field: FieldDef, initialValue?: unknown): FormControl {
     if (field.kind === "array" && Array.isArray(initialValue)) {
       v = initialValue.join("\n")
     } else if (field.kind === "object-array") {
-      // Held as-is so it round-trips untouched - there is no editor for it.
+      // Held as the objects themselves. EntryList edits them in place.
       v = initialValue
     } else if (field.kind === "resource-ref" && Array.isArray(initialValue)) {
       v = (initialValue[0] as Record<string, unknown> | undefined)?.["name"] ?? ""
@@ -889,6 +892,12 @@ function makeControl(field: FieldDef, initialValue?: unknown): FormControl {
   const validators = [
     ...(field.required && field.kind !== "boolean" ? [Validators.required] : []),
     ...(field.pattern ? [Validators.pattern(field.pattern)] : []),
+    ...(field.kind === "object-array"
+      ? [
+          (c: AbstractControl) =>
+            entriesValid(field.children ?? [], c.value) ? null : { entries: true },
+        ]
+      : []),
   ]
   return new FormControl(v, validators)
 }

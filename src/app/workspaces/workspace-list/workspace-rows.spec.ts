@@ -17,6 +17,7 @@ const rows = (...statuses: ResourceStatus[]) =>
     [...new Set(statuses.map((s) => s.workspace))].map((name) => ({ name, isGuest: false })),
     statuses,
     now,
+    true,
   )
 
 describe("workspaceRows", () => {
@@ -28,6 +29,22 @@ describe("workspaceRows", () => {
     )
     expect(list.map((r) => r.name)).toEqual(["baz", "bar", "foo"])
     expect(list[0].problem).toBe("baz is waiting for deployment")
+  })
+
+  it("keeps problems from visitors", () => {
+    const list = workspaceRows(
+      ["foo", "bar"].map((name) => ({ name, isGuest: false })),
+      [
+        status("foo", "Api", { synced: false, message: "no" }),
+        status("bar", "Spa", { changedAt: "2026-01-10T11:00:00Z" }),
+      ],
+      now,
+      false,
+    )
+    expect(list.map((r) => [r.name, r.problem])).toEqual([
+      ["bar", undefined],
+      ["foo", undefined],
+    ])
   })
 
   it("reads a fresh change that isn't ready yet as deploying", () => {
@@ -57,7 +74,7 @@ describe("workspaceRows", () => {
   })
 
   it("still lists a workspace with no status yet", () => {
-    expect(workspaceRows([{ name: "foo", isGuest: false }], [], now)).toHaveLength(1)
+    expect(workspaceRows([{ name: "foo", isGuest: false }], [], now, true)).toHaveLength(1)
   })
 })
 

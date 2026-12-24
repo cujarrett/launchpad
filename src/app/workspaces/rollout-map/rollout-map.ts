@@ -2,10 +2,15 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
+  effect,
   inject,
   input,
   signal,
+  untracked,
 } from "@angular/core"
 import {
   RESOURCE_KIND_TYPES,
@@ -13,6 +18,7 @@ import {
   ResourceStatus,
   statusKey,
 } from "../../core/models/workspace.model"
+import { resourceSeconds } from "../provisioning-pipeline/eta"
 import { NodeState } from "../provisioning-pipeline/pipeline-nodes"
 
 interface Part {
@@ -144,6 +150,8 @@ export function waitingNames(message: string | undefined): string[] | null {
 
 // Long enough to read one line.
 const FACT_MS = 4000
+// The first statuses arrive together, soon after the page opens.
+const SNAPSHOT_MS = 2000
 
 // Top to bottom on the map. A label is also how the commit plan names the resource.
 const LINES: Partial<Record<string, string>> = {
@@ -194,7 +202,7 @@ const WIDE = {
   argo: 124,
   // The resource box runs from station to start.
   station: 224,
-  start: 360,
+  start: 372,
   stops: [430, 560, 690],
   join: 830,
   deploy: 955,
@@ -208,7 +216,7 @@ const NARROW = {
   git: 14,
   argo: 14,
   station: 36,
-  start: 160,
+  start: 166,
   stops: [182, 207, 232],
   join: 266,
   deploy: 302,
@@ -228,13 +236,10 @@ const NARROW = {
     @if (!done()) {
       <h2>
         Going live <strong>{{ elapsed() }}</strong>
-        @if (elapsed() && eta()) {
-          <small>{{ " / " + eta() }}</small>
-        }
       </h2>
       <svg
         [attr.viewBox]="'0 0 ' + size().width + ' ' + size().height"
-        role="img"
+        role="group"
         [attr.aria-label]="summary()"
       >
         @if (!narrow()) {
@@ -294,7 +299,23 @@ const NARROW = {
           <g
             class="station kind"
             [class]="'type-' + l.type + ' ' + (l.arrive === 'ready' ? l.build : 'idle')"
+            [class.open]="open() === l.kind"
+            role="button"
+            tabindex="0"
+            [attr.aria-label]="l.label + ' steps'"
+            [attr.aria-expanded]="open() === l.kind"
+            (click)="toggle(l.kind)"
+            (keydown.enter)="toggle(l.kind)"
+            (keydown.space)="toggle(l.kind); $event.preventDefault()"
           >
+            <!-- Fills the gap between lines, so a thumb can hit it. -->
+            <rect
+              class="hit"
+              [attr.x]="size().station"
+              [attr.y]="l.y - 23"
+              [attr.width]="size().start - size().station"
+              height="46"
+            />
             <rect
               class="box"
               [attr.x]="size().station"
@@ -303,14 +324,13 @@ const NARROW = {
               height="30"
               rx="8"
             />
-            <text
-              class="name"
-              text-anchor="middle"
-              [attr.x]="(size().start + size().station) / 2"
-              [attr.y]="l.y + 5"
-            >
+            <text class="name" [attr.x]="size().station + 11" [attr.y]="l.y + 5">
               {{ l.label }}
             </text>
+            <path
+              class="chevron"
+              [attr.d]="'M' + (size().start - 18) + ' ' + (l.y - 2) + 'l4 4 4-4'"
+            />
           </g>
         }
         @for (e of ends(); track e.name) {
@@ -338,11 +358,32 @@ const NARROW = {
           </g>
         }
       </svg>
-      <!-- Tracked by its label, so each new line fades in. -->
-      @for (f of fact(); track f.label) {
-        <p class="fact">
-          <strong>{{ f.label }}:</strong> {{ f.hint }}.
-        </p>
+      @if (opened(); as o) {
+        <section class="steps" [attr.aria-label]="o.label + ' steps'">
+          <h3>
+            {{ o.label }}
+            @if (o.usually) {
+              <small>usually about {{ o.usually }}s</small>
+            }
+          </h3>
+          <ol>
+            @for (s of o.stops; track s.label) {
+              <li [class.ready]="s.ready" [class.next]="s.next">
+                <span class="mark" aria-hidden="true">{{ s.ready ? "✓" : "" }}</span>
+                <strong>{{ s.label }}</strong>
+                <span class="hint">{{ s.hint }}</span>
+                <span class="at">{{ s.ready ? s.at : s.next ? "Working" : "" }}</span>
+              </li>
+            }
+          </ol>
+        </section>
+      } @else {
+        <!-- Tracked by its label, so each new line fades in. -->
+        @for (f of fact(); track f.label) {
+          <p class="fact">
+            <strong>{{ f.label }}:</strong> {{ f.hint }}.
+          </p>
+        }
       }
       <p class="waiting">{{ waiting() }}</p>
     }
@@ -359,7 +400,7 @@ const NARROW = {
       }
       /* While it builds there is no demo above it, so it gets some air. */
       :host(.building) {
-        margin-top: 10vh;
+        margin-top: 5vh;
       }
       h2 {
         margin: 0 0 1.5rem;
@@ -368,11 +409,6 @@ const NARROW = {
       }
       h2 strong {
         font-variant-numeric: tabular-nums;
-      }
-      h2 small {
-        font-size: 0.6em;
-        font-weight: 400;
-        color: var(--color-text-muted);
       }
       .waiting a {
         color: inherit;
@@ -492,6 +528,99 @@ const NARROW = {
       .station.kind.ready .name {
         fill: var(--tile-text);
       }
+      .kind {
+        cursor: pointer;
+        outline: none;
+      }
+      .hit {
+        fill: transparent;
+      }
+      .chevron {
+        stroke: #aab4c5;
+        stroke-width: 2;
+        transform-box: fill-box;
+        transform-origin: center;
+        transition: transform 0.2s;
+      }
+      .kind.ready .chevron {
+        stroke: var(--tile-text);
+      }
+      .kind.open .chevron {
+        transform: rotate(180deg);
+      }
+      .station.kind:hover .box,
+      .station.kind:focus-visible .box,
+      .station.kind.open .box {
+        stroke: #fff;
+        stroke-width: 3;
+      }
+      .steps {
+        max-width: 54rem;
+        margin: 1.25rem auto 0;
+        padding: 0.9rem 1.25rem;
+        text-align: left;
+        background: var(--color-surface-alt);
+        border-radius: 8px;
+        animation: appear 0.25s ease-out;
+      }
+      .steps h3 {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin: 0 0 0.4rem;
+        font-size: 1.1rem;
+      }
+      .steps small,
+      .hint,
+      .at {
+        font-size: 0.875rem;
+        font-weight: 400;
+        color: var(--color-text-muted);
+      }
+      .steps ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .steps li {
+        display: grid;
+        grid-template-columns: 1.25rem 11rem minmax(0, 1fr) auto;
+        column-gap: 0.6rem;
+        align-items: center;
+        padding: 0.3rem 0;
+      }
+      .steps li:not(.ready, .next) strong {
+        font-weight: 400;
+        color: var(--color-text-muted);
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 1.2rem;
+        height: 1.2rem;
+        border: 2px solid #6b768a;
+        border-radius: 50%;
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #06240f;
+      }
+      .steps .ready .mark {
+        background: var(--go);
+        border-color: var(--go);
+      }
+      .steps .next .mark {
+        border-color: #fff;
+        border-right-color: transparent;
+        animation: spin 1s linear infinite;
+      }
+      .at {
+        font-variant-numeric: tabular-nums;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(1turn);
+        }
+      }
       .ring {
         fill: none;
         stroke: var(--busy);
@@ -562,6 +691,19 @@ const NARROW = {
         :host(.building) {
           margin-top: 0;
         }
+        .steps {
+          margin-top: 0.75rem;
+          padding: 0.75rem;
+        }
+        .steps li {
+          grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+        }
+        .hint {
+          display: none;
+        }
+        .kind .name {
+          font-size: 12px;
+        }
       }
       @media (prefers-reduced-motion: reduce) {
         .light {
@@ -571,7 +713,9 @@ const NARROW = {
         .stop,
         .fact,
         .stop.next .ring,
-        .station .ring {
+        .station .ring,
+        .steps,
+        .steps .next .mark {
           animation: none !important;
           transition: none;
         }
@@ -591,7 +735,6 @@ export class RolloutMap {
   readonly stages = input<{ state: NodeState; time: string }[]>([])
   // Launchpad API reports each binding file as the API pod receives it.
   readonly podStatusMap = input<Partial<Record<string, ResourceStatus>>>({})
-  readonly eta = input("")
   readonly waiting = input("")
 
   protected readonly isNarrow = () => window.innerWidth < 760
@@ -659,7 +802,47 @@ export class RolloutMap {
     return facts.length ? [facts[this.turn() % facts.length]] : []
   })
 
+  // The box whose steps are listed under the map.
+  protected readonly open = signal<string | null>(null)
+  protected toggle(kind: string) {
+    this.open.update((now) => (now === kind ? null : kind))
+    // On a phone the steps open below the screen.
+    afterNextRender(() => this.host.querySelector(".steps")?.scrollIntoView({ block: "nearest" }), {
+      injector: this.injector,
+    })
+  }
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
+  private readonly injector = inject(Injector)
+  // The build clock when each stop turned green.
+  private readonly readyTimes = signal<Partial<Record<string, string>>>({})
+  protected readonly opened = computed(() => {
+    const line = this.lines().find((l) => l.kind === this.open())
+    if (!line) return null
+    const r = this.resources().find((x) => x.kind === line.kind)
+    return {
+      label: line.label,
+      usually: r && resourceSeconds(r, this.kinds().includes("WorkflowSpace")),
+      stops: line.stops.map((s) => ({
+        ...s,
+        at: this.readyTimes()[`${line.kind}/${s.label}`] ?? "",
+      })),
+    }
+  })
+
   constructor() {
+    // A page opened mid-build gets every earlier step at once, so those show no time.
+    const opened = Date.now()
+    effect(() => {
+      const done = this.lines().flatMap((l) =>
+        l.stops.filter((s) => s.ready).map((s) => `${l.kind}/${s.label}`),
+      )
+      untracked(() => {
+        const at = Date.now() - opened < SNAPSHOT_MS ? "" : (this.elapsed() ?? "")
+        const fresh = done.filter((k) => this.readyTimes()[k] === undefined)
+        if (!fresh.length) return
+        this.readyTimes.update((t) => ({ ...t, ...Object.fromEntries(fresh.map((k) => [k, at])) }))
+      })
+    })
     const timer = setInterval(() => this.turn.update((n) => n + 1), FACT_MS)
     inject(DestroyRef).onDestroy(() => clearInterval(timer))
   }

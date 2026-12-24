@@ -84,10 +84,25 @@ describe("RolloutMap", () => {
   })
 
   it("leads with the clock while it builds", () => {
-    const el = mount({ plan: ["API"], elapsed: "14s", eta: "~35s" })
-    expect(el.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Going live 14s / ~35s",
-    )
+    const el = mount({ plan: ["API"], elapsed: "14s" })
+    expect(el.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Going live 14s")
+  })
+
+  it("lists a box's steps when clicked, and closes on a second click", () => {
+    const f = TestBed.createComponent(RolloutMap)
+    f.componentRef.setInput("resources", [resource("Api", "api")])
+    f.componentRef.setInput("statusMap", api)
+    f.detectChanges()
+    const el = f.nativeElement as HTMLElement
+    const click = () => {
+      el.querySelector(".kind")!.dispatchEvent(new Event("click"))
+      f.detectChanges()
+    }
+    click()
+    expect(count(el, ".steps li.ready")).toBe(3)
+    expect(el.querySelector(".steps li.next strong")?.textContent).toBe("Deployment")
+    click()
+    expect(count(el, ".steps")).toBe(0)
   })
 
   it("clears the map once live", () => {

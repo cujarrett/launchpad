@@ -44,11 +44,6 @@ export class WorkspaceService {
     return this.http.get<{ lat: number; lon: number }[]>(`${environment.apiUrl}/guest/locations`)
   }
 
-  // The usual round trip to each data store in ms, keyed by demo-api's store name.
-  getGuestBaseline(): Observable<Record<string, number>> {
-    return this.http.get<Record<string, number>>(`${environment.apiUrl}/guest/baseline`)
-  }
-
   // Creates the sandbox and its demo in one commit, so the clock starts with the build.
   createGuestWorkspace(
     name: string,
