@@ -50,6 +50,10 @@ const PORT_STEP = 11
 // Below this, node text stops being legible - beyond it, fall back to
 // horizontal scroll rather than keep shrinking.
 const MIN_SCALE = 0.6
+// Narrower than this, every box goes in one column, so a phone shows the whole map.
+const STACK_BELOW = 560
+// Between boxes inside the workspace and boxes outside it, with room for the workspace name.
+const STACK_GROUP_GAP = 46
 // An app that calls more sites than this gets one box for all of them.
 const MAX_SITES = 4
 
@@ -167,7 +171,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                     rx="14"
                   />
                   <text class="arch-boundary-label" [attr.x]="b.x + 10" [attr.y]="b.y - 8">
-                    {{ workspace() }} workspace
+                    {{ stacked() ? "" : workspace() }} workspace
                   </text>
                 }
                 <defs>
@@ -366,6 +370,7 @@ export class WorkspaceArch {
     this.containerW.set(this.wrapRef.nativeElement.getBoundingClientRect().width)
   }
 
+  protected readonly stacked = computed(() => this.containerW() < STACK_BELOW)
   protected readonly isOverflowing = computed(() => this.scaledWidth() > this.containerW() + 1)
 
   // ── Graph: columns + edges derived purely from resource specs ──
@@ -637,9 +642,12 @@ export class WorkspaceArch {
   // ── Layout: fixed-size nodes on a computed grid, edges as beziers ──
 
   protected readonly layout = computed<Layout | null>(() => {
-    const { columns, edges } = this.graph()
+    const graph = this.graph()
+    const { edges } = graph
     const containerW = this.containerW()
-    if (columns.length === 0 || containerW === 0) return null
+    if (graph.columns.length === 0 || containerW === 0) return null
+    const stacked = this.stacked()
+    const columns = stacked ? [{ nodes: graph.columns.flatMap((c) => c.nodes) }] : graph.columns
 
     const n = columns.length
     const spread = n > 1 ? (containerW - 2 * PAD_X - n * NODE_W) / (n - 1) : 0
@@ -653,10 +661,19 @@ export class WorkspaceArch {
     const needsGutter = edges.some(
       (e) => colIndexOf(columns, e.from) === lastCol && colIndexOf(columns, e.to) === lastCol,
     )
-    const totalW = gridW + (needsGutter ? SAME_COL_GUTTER : 0)
+    const gutter = stacked ? SAME_COL_BEND + LANE_STEP * edges.length : SAME_COL_GUTTER
+    const totalW = gridW + (needsGutter ? gutter : 0)
 
     const rowGap = columns.some((c) => c.nodes.length > 3) ? TIGHT_ROW_GAP : ROW_GAP
-    const colHeights = columns.map((c) => c.nodes.length * NODE_H + (c.nodes.length - 1) * rowGap)
+    const isOutside = (node: DiagramNode) => !!node.isUser || !!node.isExternal
+    const gapAbove = (col: DiagramColumn, ri: number) => {
+      if (ri === 0) return 0
+      const crosses = isOutside(col.nodes[ri]) !== isOutside(col.nodes[ri - 1])
+      return stacked && crosses ? STACK_GROUP_GAP : rowGap
+    }
+    const colHeights = columns.map((c) =>
+      c.nodes.reduce((h, _, ri) => h + gapAbove(c, ri) + NODE_H, 0),
+    )
     const maxColH = Math.max(...colHeights)
     const height = PAD_TOP + maxColH + PAD_BOTTOM
 
@@ -665,10 +682,12 @@ export class WorkspaceArch {
 
     columns.forEach((col, ci) => {
       const x = PAD_X + ci * (NODE_W + colGap)
-      const yStart = PAD_TOP + (maxColH - colHeights[ci]) / 2
+      let y = PAD_TOP + (maxColH - colHeights[ci]) / 2
       col.nodes.forEach((node, ri) => {
         colOf.set(node.id, ci)
-        nodes.push({ ...node, x, y: yStart + ri * (NODE_H + rowGap) })
+        y += gapAbove(col, ri)
+        nodes.push({ ...node, x, y })
+        y += NODE_H
       })
     })
 
@@ -676,7 +695,11 @@ export class WorkspaceArch {
     const placedEdges: PlacedEdge[] = []
     const lanes = this.lanes(columns, edges, pos, colOf)
     const ports = this.ports(edges, pos, lanes)
-    let loops = 0
+    // Short loops sit inside long ones, so they cross less.
+    const reach = (e: DiagramEdge) => Math.abs(pos.get(e.from)!.y - pos.get(e.to)!.y)
+    const loops = edges
+      .filter((e) => pos.has(e.from) && colOf.get(e.from) === colOf.get(e.to))
+      .sort((a, b) => reach(a) - reach(b))
     edges.forEach((edge, i) => {
       const from = pos.get(edge.from)
       const to = pos.get(edge.to)
@@ -693,7 +716,7 @@ export class WorkspaceArch {
         // so a link between non-adjacent rows never crosses the cards between.
         const x1 = right(from)
         const x2 = right(to)
-        const bend = x1 + SAME_COL_BEND + LANE_STEP * loops++
+        const bend = x1 + SAME_COL_BEND + LANE_STEP * loops.indexOf(edge)
         d = `M${x1},${y1} C${bend},${y1} ${bend},${y2} ${x2},${y2}`
         labelX = bend + 4
         labelY = (y1 + y2) / 2 + 3
@@ -732,7 +755,7 @@ export class WorkspaceArch {
       })
     })
 
-    const inside = nodes.filter((node) => !node.isUser && !node.isExternal)
+    const inside = nodes.filter((node) => !isOutside(node))
     let boundary: Layout["boundary"] = null
     if (inside.length > 0) {
       const minX = Math.min(...inside.map((node) => node.x)) - BOUND_PAD
@@ -767,9 +790,14 @@ export class WorkspaceArch {
       const lane = lanes.get(edge)
       const add = (side: string, end: string, towards: number) =>
         sides.set(side, [...(sides.get(side) ?? []), { key: `${i}/${end}`, towards }])
+      // In one column the nearest box takes the outermost spot, so loops nest instead of crossing.
+      const facing = (box: PlacedNode, other: PlacedNode) =>
+        this.stacked() ? 1 / (other.y - box.y) : other.y
       // Same-column arrows loop out of the right side at both ends.
-      add(`${from.x <= to.x ? "right" : "left"} ${from.id}`, "from", lane?.[0].y ?? to.y)
-      add(`${from.x < to.x ? "left" : "right"} ${to.id}`, "to", lane?.at(-1)?.y ?? from.y)
+      const fromSide = from.x <= to.x ? "right" : "left"
+      const toSide = from.x < to.x ? "left" : "right"
+      add(`${fromSide} ${from.id}`, "from", lane?.[0].y ?? facing(from, to))
+      add(`${toSide} ${to.id}`, "to", lane?.at(-1)?.y ?? facing(to, from))
     })
     const ports = new Map<string, number>()
     for (const [side, ends] of sides) {

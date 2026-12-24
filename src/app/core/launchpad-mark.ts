@@ -29,7 +29,7 @@ import { ChangeDetectionStrategy, Component, input } from "@angular/core"
       }
       .bracket path {
         fill: none;
-        stroke: var(--mark-bracket, var(--color-accent));
+        stroke: #6366f1;
         stroke-width: 6;
         stroke-linecap: round;
         stroke-linejoin: round;
@@ -37,7 +37,7 @@ import { ChangeDetectionStrategy, Component, input } from "@angular/core"
       /* Filled, not stroked - round linejoins on a short chevron blob out into a
          mushroom once the mark is rendered large. */
       .arrow {
-        fill: var(--mark-arrow, #ffffff);
+        fill: #c7d2fe;
       }
 
       /* Brackets draw themselves, then the payload lifts into the gap. */

@@ -46,6 +46,8 @@ const guestResources: Resource[] = [
   },
 ]
 
+let wrapWidth = 1200
+
 const readyStatus = (kind: string, name: string): ResourceStatus => ({
   workspace: "guest-magic-pretzel",
   kind,
@@ -84,11 +86,11 @@ describe("WorkspaceArch", () => {
     )
     Element.prototype.getBoundingClientRect = function () {
       return {
-        width: 1200,
+        width: wrapWidth,
         height: 0,
         top: 0,
         left: 0,
-        right: 1200,
+        right: wrapWidth,
         bottom: 0,
         x: 0,
         y: 0,
@@ -100,6 +102,7 @@ describe("WorkspaceArch", () => {
 
   afterEach(() => {
     Element.prototype.getBoundingClientRect = origGetBoundingClientRect
+    wrapWidth = 1200
     vi.unstubAllGlobals()
   })
 
@@ -117,6 +120,18 @@ describe("WorkspaceArch", () => {
     expect(nodeNames).toContain("magic-pretzel-nosql")
     expect(nodeNames).toContain("magic-pretzel-store")
     expect(nodeNames).toContain("magic-pretzel-api-cache")
+  })
+
+  it("shows the whole map on a phone, in one column", async () => {
+    wrapWidth = 363
+    const fixture = mount(guestResources)
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    const map = fixture.componentInstance
+    expect(new Set(map["layout"]()!.nodes.map((n) => n.x)).size).toBe(1)
+    expect(map["layout"]()!.edges).toHaveLength(6)
+    expect(map["isOverflowing"]()).toBe(false)
   })
 
   it("points each arrow the way data moves", async () => {

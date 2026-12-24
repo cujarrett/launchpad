@@ -43,9 +43,9 @@ Mono because that's the product's own voice - every resource name in Launchpad i
 
 | Token | Value | Where |
 |---|---|---|
-| Brackets | `#6366f1` | `--color-accent` |
-| Arrow | `#c7d2fe` | Also the `pad` half of the wordmark |
+| Brackets | `#6366f1` | Dark grounds |
+| Arrow | `#c7d2fe` | Dark grounds |
 | Brackets, light ground | `#a5b4fc` | Recedes so the arrow leads |
-| Arrow, light ground | `#4f46e5` | `--color-accent-hover` |
+| Arrow, light ground | `#4f46e5` | Leads on light grounds |
 
 The sandbox SPA in [launchpad-api](https://github.com/cujarrett/launchpad-api) carries the same mark and the same tokens, so a provisioned sandbox looks like it came from the product that provisioned it.

@@ -338,10 +338,64 @@ function pickGuestName(
         display: block;
         color: var(--color-text-muted);
       }
+      /* No fill, and a gradient border that keeps running. mattjarrett.dev has the same button. */
       .sandbox-btn {
+        position: relative;
+        padding: 0.8rem 2.25rem;
+        border: 2px solid transparent;
+        background: transparent;
+        background-clip: padding-box;
+        color: #e2e8f0;
         font-size: 1.05rem;
         font-weight: 700;
-        padding: 0.8rem 2rem;
+        transition: color 0.2s;
+      }
+
+      .sandbox-btn::before {
+        content: "";
+        position: absolute;
+        inset: -2px;
+        padding: 2px;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #7c3aed, #a78bfa, #38bdf8, #7c3aed);
+        background-size: 300% 100%;
+        -webkit-mask:
+          linear-gradient(#fff 0 0) content-box,
+          linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask:
+          linear-gradient(#fff 0 0) content-box,
+          linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+        animation: border-run 2.8s linear infinite;
+        transition:
+          inset 0.2s,
+          padding 0.2s;
+      }
+
+      .sandbox-btn:hover {
+        background: transparent;
+        color: #c4b5fd;
+      }
+
+      .sandbox-btn:hover::before {
+        inset: -4px;
+        padding: 4px;
+      }
+
+      @keyframes border-run {
+        from {
+          background-position: 0% 50%;
+        }
+        to {
+          background-position: 300% 50%;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .sandbox-btn::before {
+          animation: none;
+        }
       }
       .cta-actions {
         display: flex;

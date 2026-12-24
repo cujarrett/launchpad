@@ -31,9 +31,8 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
     <div class="resource-card" [class.expanded]="expanded()">
       <div class="resource-card-row" (click)="confirming.set(false); toggled.emit()">
         <span class="kind" [class]="'type-' + kindType(resource().kind)">
-          <app-kind-icon class="kind-icon" [kind]="resource().kind" />{{
-            kindLabel(resource().kind)
-          }}</span
+          <span class="kind-chip"><app-kind-icon [kind]="resource().kind" /></span
+          >{{ kindLabel(resource().kind) }}</span
         >
         <span class="name" [title]="resource().name">{{ resource().name }}</span>
         <span

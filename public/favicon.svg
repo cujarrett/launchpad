@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <style>
-    .bracket { fill: none; stroke: #5fae00; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-    .arrow { fill: #161a21; }
+    .bracket { fill: none; stroke: #a5b4fc; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow { fill: #4f46e5; }
     @media (prefers-color-scheme: dark) {
-      .bracket { stroke: #8fff00; }
-      .arrow { fill: #ffffff; }
+      .bracket { stroke: #6366f1; }
+      .arrow { fill: #c7d2fe; }
     }
   </style>
   <path class="bracket" d="M19 10 H6 V54 H19" />

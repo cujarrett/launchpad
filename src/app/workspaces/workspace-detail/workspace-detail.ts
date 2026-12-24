@@ -436,24 +436,17 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr));
       }
       .map-hint {
-        display: none;
         margin: -1rem 0 0;
         font-size: 0.9rem;
         text-align: center;
         color: var(--color-text-muted);
       }
-      /* The map opens the settings, so the list would only repeat it.
-         Phones keep the list, because the map's boxes are too small to tap there. */
-      @media (min-width: 760px) {
-        .on-map app-resource-card:not(.expanded) {
-          display: none;
-        }
-        .on-map app-resource-card.expanded {
-          min-height: 0;
-        }
-        .map-hint {
-          display: block;
-        }
+      /* The map opens the settings, so the list would only repeat it. */
+      .on-map app-resource-card:not(.expanded) {
+        display: none;
+      }
+      .on-map app-resource-card.expanded {
+        min-height: 0;
       }
       /* The map is the page, so it gets the width of a laptop. */
       .page {

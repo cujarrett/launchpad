@@ -9,9 +9,9 @@
   --color-text-muted: #aeb7c6;
   --color-muted: var(--color-text-muted);
   --color-line: #7d8aa0;
-  /* The main button and the logo. Its text is dark. */
-  --color-accent: #8fff00;
-  --color-accent-hover: #a5ff33;
+  /* The main button. Its text is dark. */
+  --color-accent: #4a82ff;
+  --color-accent-hover: #6b99ff;
   --color-on-accent: #161a21;
   --color-success: #22c55e;
   --color-warning: #f59e0b;
@@ -533,6 +533,14 @@ app-resource-card.expanded {
   padding-right: 3rem;
   background: var(--color-surface-alt);
 }
+/* The name takes its own line, so the buttons stay put however long it is. */
+.resource-card.expanded .name {
+  order: 1;
+  flex-basis: 100%;
+}
+.resource-card.expanded .status {
+  margin-right: auto;
+}
 /* The close button keeps the corner, however long the name is. */
 .resource-card.expanded .expand-icon {
   position: absolute;
@@ -583,11 +591,9 @@ app-resource-card.expanded {
   user-select: none;
 }
 
+/* Only the icon is filled, so the label never looks like a button. */
 .resource-card .kind {
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
-  background: var(--tile);
-  color: var(--tile-text);
+  color: var(--color-text-muted);
   font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
@@ -599,6 +605,16 @@ app-resource-card.expanded {
 .kind-icon {
   font-size: 0.85em;
   line-height: 1;
+}
+
+.resource-card .kind-chip {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 4px;
+  background: var(--tile);
+  color: var(--tile-text);
 }
 
 .resource-card .name {
