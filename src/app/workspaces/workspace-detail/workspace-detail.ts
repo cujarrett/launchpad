@@ -178,17 +178,12 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
           </div>
         }
 
-        <!-- Ready: the live link and demo lead, above the cards, so phones see them first.
-           Done: the rollout steps move to the bottom as a receipt.
+        <!-- Ready: the live link and demo lead, above the map, so phones see them first.
            CSS order moves them without remounting. -->
         <div class="story">
           <!-- A sandbox builds with the map on top. Once live, the diagram takes its place
                under the headline. -->
-          <div
-            class="cards"
-            [class.sandbox]="isGuest()"
-            [class.after-map]="isGuest() && pipelineActive()"
-          >
+          <div class="cards" [class.sandbox]="isGuest()" [class.after-map]="pipelineActive()">
             @if (loading()) {
               <p class="muted">Loading...</p>
             } @else if (loadError()) {
@@ -209,39 +204,36 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   Pick a box to {{ roleService.isContributor() ? "change" : "see" }} its settings.
                 </p>
               }
-              <!-- Always rendered so resource-card health polling drives allPreviewsReady. -->
-              <div>
-                <div class="card-grid" [class.on-map]="!pipelineActive()">
-                  @for (resource of sortedResources(); track resource.name) {
-                    <app-resource-card
-                      [resource]="resource"
-                      [workspace]="name()"
-                      [status]="statusMap()[statusKey(resource.kind, resource.name)] ?? null"
-                      [expanded]="expandedResource() === resource.name"
-                      [canEdit]="roleService.isContributor()"
-                      [canEditConnections]="isGuest() && resource.kind === 'Api'"
-                      (toggled)="
-                        expandedResource.set(
-                          expandedResource() === resource.name ? null : resource.name
-                        )
-                      "
-                      (deleted)="handleDelete($event)"
-                      (saved)="onSaved(resource.name)"
-                      (createKind)="startCreateForKind($event)"
-                      (previewReady)="handlePreviewReady($event)"
-                    />
-                  } @empty {
-                    @if (!creating() && commitPlan().length === 0) {
-                      <p class="muted">No resources yet.</p>
-                    }
-                  }
-                </div>
-              </div>
+              <!-- Each one draws only while its settings are open. All stay mounted, because
+                   their health checks tell the page when the app is up. -->
+              @for (resource of resources(); track resource.name) {
+                <app-resource-card
+                  [resource]="resource"
+                  [workspace]="name()"
+                  [status]="statusMap()[statusKey(resource.kind, resource.name)] ?? null"
+                  [expanded]="expandedResource() === resource.name"
+                  [canEdit]="roleService.isContributor()"
+                  [canEditConnections]="isGuest() && resource.kind === 'Api'"
+                  (toggled)="
+                    expandedResource.set(
+                      expandedResource() === resource.name ? null : resource.name
+                    )
+                  "
+                  (deleted)="handleDelete($event)"
+                  (saved)="onSaved(resource.name)"
+                  (createKind)="startCreateForKind($event)"
+                  (previewReady)="handlePreviewReady($event)"
+                />
+              } @empty {
+                @if (!creating() && commitPlan().length === 0) {
+                  <p class="muted">No resources yet.</p>
+                }
+              }
             }
           </div>
           <!-- Outside the loading gate, so it stays mounted across resource refreshes.
-           It keeps the clock. A sandbox draws the map from it instead of the list. -->
-          <div [hidden]="isGuest() || !pipelineActive()" [style.order]="3">
+           It keeps the clock for the rollout map and draws nothing itself. -->
+          @if (isGuest()) {
             <app-provisioning-pipeline
               [workspace]="name()"
               [initialPhaseTimes]="guestPhaseTimes()"
@@ -252,9 +244,8 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               [podStatusMap]="podStatusMap()"
               [allPreviewsReady]="allPreviewsReady()"
               [commitPlan]="commitPlan()"
-              [settled]="!pipelineActive()"
             />
-          </div>
+          }
           <!-- The demo appears once the sandbox is ready, and is then the thing to do. -->
           @if (isGuest() && liveApp(); as host) {
             <app-try-app [appHost]="host" [elapsed]="pipeline()?.totalDuration() ?? null" />
@@ -378,10 +369,6 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         opacity: 0.6;
         line-height: 1.3;
       }
-      app-provisioning-pipeline {
-        display: block;
-        margin-top: 1.5rem;
-      }
       .story {
         display: flex;
         flex-direction: column;
@@ -416,32 +403,11 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         order: 5;
         margin-top: 2rem;
       }
-      /* The build map shows every resource. The cards stay mounted for their health checks. */
-      .after-map .card-grid {
-        display: none;
-      }
-      /* One line each, in the same shape as the workspace list. */
-      .card-grid {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 2px;
-      }
-      /* Two to a row, so a sandbox's long names fit. */
-      .sandbox .card-grid {
-        gap: 1rem;
-        grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr));
-      }
       .map-hint {
         margin: -1rem 0 0;
         font-size: 0.9rem;
         text-align: center;
         color: var(--color-text-muted);
-      }
-      /* The map opens the settings, so the list would only repeat it. */
-      .on-map app-resource-card:not(.expanded) {
-        display: none;
-      }
-      .on-map app-resource-card.expanded {
-        min-height: 0;
       }
       /* The map is the page, so it gets the width of a laptop. */
       .page {
@@ -510,14 +476,6 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   protected readonly deleteWorkspaceError = signal<string | null>(null)
   private readonly tick = signal(0)
   private readonly confirmedPreviewSet = signal<ReadonlySet<string>>(new Set())
-  protected readonly sortedResources = computed(() =>
-    [...this.resources()].sort((a, b) => {
-      if (a.kind === "Spa") return -1
-      if (b.kind === "Spa") return 1
-      return 0
-    }),
-  )
-
   protected readonly allPreviewsReady = computed(() => {
     const previewable = this.resources().filter(
       (r) => (r.kind === "Api" || r.kind === "Spa") && r.spec["host"],
@@ -527,7 +485,6 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     return previewable.every((r) => confirmed.has(r.name))
   })
 
-  // True while the pipeline list has something to show - cards are hidden during this time.
   private readonly rolloutRunning = computed(() => {
     if (this.commitPlan().length > 0) return true
     const resources = this.resources()
@@ -552,11 +509,14 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     }
   })
 
+  // Only a sandbox plays its rollout. Any other workspace keeps its map, and the
+  // box that is changing says so.
   protected readonly pipelineActive = computed(() => {
+    if (!this.isGuest()) return false
     if (this.commitPlan().length > 0) return true
     // Until the first read of the sandbox's saved finish time, a refresh can't tell
     // a finished sandbox from one mid-rollout.
-    if (this.isGuest() && !this.guestMetaTried()) return false
+    if (!this.guestMetaTried()) return false
     const settled = this.settled()
     const allSettled =
       settled.size > 0 && this.resources().every((r) => settled.has(statusKey(r.kind, r.name)))

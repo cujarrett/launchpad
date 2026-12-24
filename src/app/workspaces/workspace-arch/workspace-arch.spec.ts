@@ -448,4 +448,22 @@ describe("WorkspaceArch", () => {
     const fixture = mount([])
     expect(fixture.nativeElement.textContent).toContain("No resources yet.")
   })
+
+  it("says Starting on the box that is changing, and not on its cache", () => {
+    const starting = { ...readyStatus("Api", "magic-pretzel-api"), ready: false }
+    const el: HTMLElement = mount(guestResources, {
+      "Api/magic-pretzel-api": starting,
+    }).nativeElement
+    const pills = [...el.querySelectorAll(".arch-node-pill")]
+    expect(pills.map((p) => p.textContent?.trim())).toEqual(["Starting"])
+    expect(pills[0].closest(".arch-node")?.textContent).toContain("magic-pretzel-api")
+  })
+
+  it("says Can't update on a box whose change was refused", () => {
+    const refused = { ...readyStatus("Api", "magic-pretzel-api"), synced: false }
+    const el: HTMLElement = mount(guestResources, {
+      "Api/magic-pretzel-api": refused,
+    }).nativeElement
+    expect(el.querySelector(".arch-node-pill")?.textContent?.trim()).toBe("Can't update")
+  })
 })

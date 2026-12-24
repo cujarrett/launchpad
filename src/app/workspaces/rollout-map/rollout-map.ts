@@ -19,7 +19,7 @@ import {
   statusKey,
 } from "../../core/models/workspace.model"
 import { resourceSeconds } from "../provisioning-pipeline/eta"
-import { NodeState } from "../provisioning-pipeline/pipeline-nodes"
+import { NodeState } from "../provisioning-pipeline/provisioning-pipeline"
 
 interface Part {
   label: string

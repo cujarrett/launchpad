@@ -282,12 +282,14 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
               @for (node of l.nodes; track node.id) {
                 @let status = nodeStatus(node);
                 @let ok = status !== null && status.synced && status.ready;
+                <!-- A cache has no status of its own, so only its API's box names trouble. -->
+                @let trouble = status !== null && !ok && node.id === node.resource;
                 <div
                   class="arch-node"
                   [class]="node.type ? 'type-' + node.type : ''"
                   [class.arch-node--user]="node.isUser || node.isExternal"
                   [class.arch-node--ok]="ok"
-                  [class.arch-node--warn]="status !== null && !ok"
+                  [class.arch-node--warn]="trouble"
                   [class.arch-node--dim]="isNodeDimmed(node.id)"
                   [class.arch-node--many]="node.replicas"
                   [class.arch-node--open]="node.id === open()"
@@ -315,17 +317,13 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                         >×{{ node.replicas }}</span
                       >
                     }
-                    @if (status !== null && !ok) {
-                      <span class="arch-node-dot"></span>
+                    @if (trouble) {
+                      <span class="arch-node-pill">{{
+                        status?.synced ? "Starting" : "Can't update"
+                      }}</span>
                     }
                   </div>
                   <div class="arch-node-name">{{ node.label }}</div>
-                  <div class="arch-node-bottom">
-                    <!-- Moving dots already say it works, so a box names only trouble. -->
-                    @if (status !== null && !ok) {
-                      <span class="arch-node-pill">{{ status.message || "Not ready" }}</span>
-                    }
-                  </div>
                 </div>
               }
             </div>

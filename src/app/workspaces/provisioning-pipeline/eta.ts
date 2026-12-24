@@ -3,8 +3,7 @@ import { Resource, ResourceStatus } from "../../core/models/workspace.model"
 export type StepStatus = "pending" | "active" | "done"
 
 export interface EntraStep {
-  key: string
-  label: string
+  waitingOn: string
   seconds: number
   status: StepStatus
 }
@@ -27,23 +26,21 @@ const KIND_S: Partial<Record<string, number>> = {
 // Entra creates these one after another, and the workers start last.
 // made: the resource that appears when the step begins.
 const ENTRA_STEPS = [
-  { key: "app", label: "Entra: register the app", made: "Entra Application", seconds: 25 },
-  { key: "identity", label: "Entra: create its identity", made: "Entra Principal", seconds: 24 },
+  { waitingOn: "Entra to register the app", made: "Entra Application", seconds: 25 },
+  { waitingOn: "Entra to create its identity", made: "Entra Principal", seconds: 24 },
   {
-    key: "grant",
-    label: "Entra: grant Temporal access",
+    waitingOn: "Entra to grant Temporal access",
     made: "Entra RoleAssignment",
     seconds: 22,
   },
-  { key: "workers", label: "Start the workers", made: "Deployment", seconds: 16 },
+  { waitingOn: "the workers to start", made: "Deployment", seconds: 16 },
 ]
 
 export function entraSteps(status: ResourceStatus | undefined): EntraStep[] {
   const made = status?.composed ?? []
   const current = ENTRA_STEPS.map((s) => made.includes(s.made)).lastIndexOf(true)
-  return ENTRA_STEPS.map(({ key, label, seconds }, i) => ({
-    key,
-    label,
+  return ENTRA_STEPS.map(({ waitingOn, seconds }, i) => ({
+    waitingOn,
     seconds,
     status: status?.ready || i < current ? "done" : i === current ? "active" : "pending",
   }))

@@ -412,85 +412,12 @@ form {
   background: var(--color-lift);
   text-decoration: none;
 }
-.workspace-tile-wrap {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-}
-.workspace-tile-wrap .workspace-tile {
-  flex: 1;
-}
-.workspace-tile-wrap .icon-btn {
-  position: absolute;
-  top: 0.4rem;
-  right: 0.4rem;
-  padding: 0.2rem 0.45rem;
-  font-size: 0.7rem;
-  line-height: 1;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.workspace-tile-wrap:hover .icon-btn {
-  opacity: 1;
-}
-.workspace-tile-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  background: var(--color-surface-alt);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 1.25rem 1.5rem;
-}
-
-/* Advanced panel */
-.advanced-panel {
-  margin-top: 2.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 0;
-}
-.advanced-panel summary {
-  cursor: pointer;
-  padding: 0.75rem 1rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
-  list-style: none;
-  user-select: none;
-}
-.advanced-panel summary::-webkit-details-marker {
-  display: none;
-}
-.advanced-panel summary::before {
-  content: "›";
-  display: inline-block;
-  margin-right: 0.4rem;
-  transition: transform 0.15s;
-}
-.advanced-panel[open] summary::before {
-  transform: rotate(90deg);
-}
-.advanced-content {
-  padding: 1rem;
-  border-top: 1px solid var(--color-border);
-}
 .delete-confirm {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
 }
 
-/* Resource card */
-.resource-card {
-  display: flex;
-  flex-direction: column;
-  background: var(--color-surface-alt);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  transition: border-color 0.15s;
-}
 .stepper {
   display: flex;
   gap: 0.5rem;
@@ -507,11 +434,13 @@ form {
   padding: 0;
   font-size: 1.1rem;
 }
-/* The open card becomes a panel beside the diagram. Its place in the grid stays empty. */
-app-resource-card.expanded {
-  min-height: 3.4rem;
-}
-.resource-card.expanded {
+/* A resource's settings, in a panel beside the map. */
+.resource-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   position: fixed;
   z-index: 20;
   /* Clear of the header, which is 4rem tall. */
@@ -520,32 +449,34 @@ app-resource-card.expanded {
   bottom: 1rem;
   width: 420px;
   overflow-y: auto;
-  border-color: var(--color-border);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   animation: panel-in 0.25s ease-out;
 }
 /* The header holds the close button, so it stays put while the form scrolls. */
-.resource-card.expanded .resource-card-row {
+.resource-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.875rem 3rem 0.875rem 1.25rem;
   position: sticky;
   top: 0;
   z-index: 1;
-  flex-wrap: wrap;
-  padding-right: 3rem;
   background: var(--color-surface-alt);
 }
-/* The name takes its own line, so the buttons stay put however long it is. */
-.resource-card.expanded .name {
-  order: 1;
-  flex-basis: 100%;
-}
-.resource-card.expanded .status {
-  margin-right: auto;
-}
 /* The close button keeps the corner, however long the name is. */
-.resource-card.expanded .expand-icon {
+.resource-card .expand-icon {
   position: absolute;
-  top: 1.35rem;
-  right: 1.25rem;
+  top: 0.9rem;
+  right: 0.75rem;
+  padding: 0.5rem;
+  border: 0;
+  background: none;
+  font-size: 0.625rem;
+  color: var(--color-muted);
+}
+.resource-card .expand-icon:hover {
+  color: var(--color-text);
 }
 @keyframes panel-in {
   from {
@@ -560,14 +491,14 @@ app-resource-card.expanded {
   }
 }
 @media (max-width: 480px) {
-  .resource-card.expanded {
+  .resource-card {
     inset: 4rem 0 0;
     width: auto;
     border-radius: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .resource-card.expanded {
+  .resource-card {
     animation: none;
   }
 }
@@ -575,20 +506,12 @@ app-resource-card.expanded {
   padding: 1.25rem 1.5rem;
   border-top: 1px solid var(--color-border);
 }
-.resource-card.expanded .resource-edit .form-fields {
+.resource-card .resource-edit .form-fields {
   display: grid;
   gap: 0;
 }
-.resource-card.expanded .resource-edit .form-fields fieldset.sub-group {
+.resource-card .resource-edit .form-fields fieldset.sub-group {
   grid-column: 1 / -1;
-}
-.resource-card-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.875rem 1.25rem;
-  cursor: pointer;
-  user-select: none;
 }
 
 /* Only the icon is filled, so the label never looks like a button. */
@@ -617,8 +540,10 @@ app-resource-card.expanded {
   color: var(--tile-text);
 }
 
+/* The name takes its own line, so the buttons stay put however long it is. */
 .resource-card .name {
-  flex: 1 1 auto;
+  order: 1;
+  flex: 1 1 100%;
   min-width: 0;
   font-size: 0.9375rem;
   font-family: var(--font-mono);
@@ -627,25 +552,8 @@ app-resource-card.expanded {
   text-overflow: ellipsis;
 }
 
-/* Phones: the name drops to its own line so it isn't cut to a few letters. */
-@media (max-width: 480px) {
-  .resource-card-row {
-    flex-wrap: wrap;
-    padding: 0.75rem 1rem;
-  }
-  .resource-card .name {
-    order: 1;
-    flex-basis: 100%;
-  }
-  .resource-card .status {
-    margin-right: auto;
-  }
-  .resource-card .resource-card-row .preview-link {
-    margin-left: 0;
-  }
-}
-
 .resource-card .status {
+  margin-right: auto;
   font-size: 0.75rem;
   font-weight: 600;
   padding: 0.2rem 0.6rem;
@@ -738,46 +646,6 @@ app-resource-card.expanded {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-}
-
-.expand-icon {
-  font-size: 0.625rem;
-  color: var(--color-muted);
-  margin-left: 0.25rem;
-}
-.resource-card-row:hover .expand-icon {
-  color: var(--color-text);
-}
-
-.resource-values {
-  border-top: 1px solid var(--color-border);
-  padding: 0.875rem 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.resource-edit {
-  border-top: 1px solid var(--color-border);
-  padding: 1.25rem;
-}
-.value-row {
-  display: flex;
-  gap: 0.75rem;
-  font-size: 0.8125rem;
-}
-.value-key {
-  min-width: 10rem;
-  color: var(--color-muted);
-  flex-shrink: 0;
-}
-.value-val {
-  font-family: var(--font-mono);
-  color: var(--color-text);
-  word-break: break-all;
-}
-.error-inline {
-  font-size: 0.8125rem;
-  color: var(--color-text);
 }
 
 /* ── Dynamic form ───────────────────────────────────────── */
@@ -1277,30 +1145,6 @@ details.advanced-fields .form-fields {
   font-size: 0.8125rem;
   font-weight: 700;
 }
-.arch-node-count + .arch-node-dot {
-  margin-left: 0.3rem;
-}
-
-.arch-node-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  margin-left: auto;
-  flex-shrink: 0;
-  background: var(--color-warning);
-  animation: dot-blink 1.2s step-end infinite;
-}
-
-@keyframes dot-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.25;
-  }
-}
-
 .arch-node-name {
   font-size: 0.8125rem;
   font-weight: 500;
@@ -1310,14 +1154,8 @@ details.advanced-fields .form-fields {
   text-overflow: ellipsis;
 }
 
-.arch-node-bottom {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-}
-
 .arch-node-pill {
+  margin-left: auto;
   flex-shrink: 0;
   font-size: 0.5625rem;
   font-weight: 600;
@@ -1327,15 +1165,11 @@ details.advanced-fields .form-fields {
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.12);
   color: var(--color-warning);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.arch-node-pill--ok {
-  background: rgba(34, 197, 94, 0.12);
-  color: var(--color-success);
+.arch-node-count + .arch-node-pill {
+  margin-left: 0.3rem;
 }
 
 /* ── Edges ── */

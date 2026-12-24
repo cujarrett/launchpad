@@ -26,81 +26,75 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
   selector: "app-resource-card",
   imports: [DynamicForm, KindIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { "[class.expanded]": "expanded()" },
   template: `
-    <div class="resource-card" [class.expanded]="expanded()">
-      <div class="resource-card-row" (click)="confirming.set(false); toggled.emit()">
-        <span class="kind" [class]="'type-' + kindType(resource().kind)">
-          <span class="kind-chip"><app-kind-icon [kind]="resource().kind" /></span
-          >{{ kindLabel(resource().kind) }}</span
-        >
-        <span class="name" [title]="resource().name">{{ resource().name }}</span>
-        <span
-          class="status"
-          [class.ready]="effectiveReady() && !isIntegrating()"
-          [class.integrating]="isIntegrating()"
-          [class.error]="status() != null && !status()!.synced"
-          [class.unknown]="status() == null"
-          [title]="statusTitle()"
-        >
-          {{
-            status() == null
-              ? "Waiting"
-              : isIntegrating()
-                ? "Connecting"
-                : effectiveReady()
-                  ? "Running"
-                  : !status()!.synced
-                    ? "Can't update"
-                    : "Starting"
-          }}
-        </span>
-        @if (statusMessage()) {
+    @if (expanded()) {
+      <div class="resource-card">
+        <div class="resource-card-row">
+          <span class="kind" [class]="'type-' + kindType(resource().kind)">
+            <span class="kind-chip"><app-kind-icon [kind]="resource().kind" /></span
+            >{{ kindLabel(resource().kind) }}</span
+          >
+          <span class="name" [title]="resource().name">{{ resource().name }}</span>
           <span
-            class="status-message"
-            [class.status-message-error]="status() != null && !status()!.synced"
-            >{{ statusMessage() }}</span
+            class="status"
+            [class.ready]="effectiveReady() && !isIntegrating()"
+            [class.integrating]="isIntegrating()"
+            [class.error]="status() != null && !status()!.synced"
+            [class.unknown]="status() == null"
+            [title]="statusTitle()"
           >
-        }
-        @if (previewUrl()) {
-          <a
-            class="preview-link"
-            [href]="previewUrl()"
-            target="_blank"
-            rel="noopener noreferrer"
-            (click)="$event.stopPropagation()"
-            title="Open preview"
-            >↗ Open</a
-          >
-        }
-        @if (canEdit() && expanded()) {
-          @if (confirming()) {
-            <span class="delete-confirm">
-              Delete?
-              <button class="danger-sm" (click)="confirmDelete(); $event.stopPropagation()">
-                Yes
-              </button>
-              <button
-                class="secondary-sm"
-                (click)="confirming.set(false); $event.stopPropagation()"
-              >
-                No
-              </button>
-            </span>
-          } @else {
-            <button
-              class="delete-btn"
-              title="Delete"
-              (click)="confirming.set(true); $event.stopPropagation()"
+            {{
+              status() == null
+                ? "Waiting"
+                : isIntegrating()
+                  ? "Connecting"
+                  : effectiveReady()
+                    ? "Running"
+                    : !status()!.synced
+                      ? "Can't update"
+                      : "Starting"
+            }}
+          </span>
+          @if (statusMessage()) {
+            <span
+              class="status-message"
+              [class.status-message-error]="status() != null && !status()!.synced"
+              >{{ statusMessage() }}</span
             >
-              Delete
-            </button>
           }
-        }
-        <span class="expand-icon">{{ expanded() ? "✕" : "▼" }}</span>
-      </div>
+          @if (previewUrl()) {
+            <a
+              class="preview-link"
+              [href]="previewUrl()"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open preview"
+              >↗ Open</a
+            >
+          }
+          @if (canEdit()) {
+            @if (confirming()) {
+              <span class="delete-confirm">
+                Delete?
+                <button class="danger-sm" (click)="confirmDelete()">Yes</button>
+                <button class="secondary-sm" (click)="confirming.set(false)">No</button>
+              </span>
+            } @else {
+              <button class="delete-btn" title="Delete" (click)="confirming.set(true)">
+                Delete
+              </button>
+            }
+          }
+          <button
+            type="button"
+            class="expand-icon"
+            aria-label="Close"
+            (click)="confirming.set(false); toggled.emit()"
+          >
+            ✕
+          </button>
+        </div>
 
-      @if (expanded()) {
         <div class="resource-edit">
           <app-dynamic-form
             mode="edit"
@@ -126,15 +120,15 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
             }
           </div>
         }
-      }
-    </div>
+      </div>
+    }
   `,
 })
 export class ResourceCard {
   readonly resource = input.required<Resource>()
   readonly workspace = input.required<string>()
   readonly status = input<ResourceStatus | null>(null)
-  /** Controlled by the parent - true when this card is the active expanded one. */
+  /** Controlled by the parent. True while this resource's settings are open. */
   readonly expanded = input<boolean>(false)
   readonly canEdit = input<boolean>(true)
   /** When true, the Connections section is editable (guest sandbox Api only). */
