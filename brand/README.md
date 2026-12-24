@@ -15,6 +15,7 @@ A rocket was the obvious choice and the wrong one. It describes cargo rather tha
 | [launchpad-mark.svg](launchpad-mark.svg) | Dark grounds. Indigo brackets, pale arrow. |
 | [launchpad-mark-light.svg](launchpad-mark-light.svg) | Light grounds. Tint flips so the arrow stays the darker shape. |
 | [launchpad-mark-mono.svg](launchpad-mark-mono.svg) | Single colour via `currentColor`. Must be inlined - see below. |
+| [launchpad-avatar.png](launchpad-avatar.png) | The picture beside automated commits. Upload it to the GitHub App. |
 | [identity.html](identity.html) | The full presentation - size proofs, ground tests, and the directions that were rejected. Open it in a browser. |
 
 In the app the mark is a component, not a file - see [launchpad-mark.ts](../src/app/core/launchpad-mark.ts). It takes `--mark-size` from the parent and animates on load. The favicon is a separate copy at [public/favicon.svg](../public/favicon.svg) with a `prefers-color-scheme` block, because a favicon has to survive both a light and a dark browser chrome.
