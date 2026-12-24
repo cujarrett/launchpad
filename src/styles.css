@@ -512,7 +512,14 @@ app-resource-card.expanded {
   top: 0;
   z-index: 1;
   flex-wrap: wrap;
+  padding-right: 3rem;
   background: var(--color-surface-alt);
+}
+/* The close button keeps the corner, however long the name is. */
+.resource-card.expanded .expand-icon {
+  position: absolute;
+  top: 1.35rem;
+  right: 1.25rem;
 }
 @keyframes panel-in {
   from {
@@ -1275,23 +1282,6 @@ details.advanced-fields .form-fields {
 .arch-node-pill--ok {
   background: rgba(34, 197, 94, 0.12);
   color: var(--color-success);
-}
-
-.arch-node-host {
-  font-size: 0.625rem;
-  font-family: var(--font-mono);
-  color: var(--color-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-a.arch-node-host {
-  font-weight: 600;
-  color: var(--color-accent);
-}
-a.arch-node-host:hover {
-  text-decoration: underline;
 }
 
 /* ── Edges ── */

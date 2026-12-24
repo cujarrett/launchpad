@@ -60,9 +60,6 @@ interface DiagramNode {
   icon: string
   iconKind?: ResourceKind
   color: string
-  host?: string
-  // The host is on the internet, so the box links to it.
-  isPublic?: boolean
   // Resource name whose SSE status this node reflects. Derived nodes (cache,
   // MariaDB) inherit their parent resource's status. Null = no status (users).
   statusName: string | null
@@ -322,21 +319,6 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                     @if (status !== null && !ok) {
                       <span class="arch-node-pill">{{ status.message || "Not ready" }}</span>
                     }
-                    @if (node.host) {
-                      @if (node.isPublic) {
-                        <a
-                          class="arch-node-host"
-                          [href]="'https://' + node.host"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          (click)="$event.stopPropagation()"
-                          (keydown.enter)="$event.stopPropagation()"
-                          >{{ node.host }} ↗</a
-                        >
-                      } @else {
-                        <span class="arch-node-host">{{ node.host }}</span>
-                      }
-                    }
                   </div>
                 </div>
               }
@@ -403,8 +385,6 @@ export class WorkspaceArch {
       icon: "",
       iconKind: r.kind,
       color: RESOURCE_KIND_COLORS[r.kind] ?? "#888",
-      host: typeof r.spec["host"] === "string" ? (r.spec["host"] as string) : undefined,
-      isPublic: isPublicHost(r),
       statusName: statusKey(r.kind, r.name),
       resource: r.name,
       replicas: Number(r.spec["replicas"]) > 1 ? Number(r.spec["replicas"]) : undefined,

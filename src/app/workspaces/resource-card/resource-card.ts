@@ -244,14 +244,11 @@ export class ResourceCard {
   // Show the condition message inline when the resource is not ready and
   // there's something actionable to display (not just the default "Creating" noise).
   protected readonly previewUrl = computed(() => {
-    if (!this.previewVisible()) return null
     const host = this.resource().spec["host"] as string | undefined
-    if (!host) return null
-    const kind = this.resource().kind
-    if (kind !== "Spa" && kind !== "Api") return null
-    if (host.endsWith(".local.lab")) return null
-    const url = `https://${host}`
-    return url
+    if (!host || this.isInternalHost()) return null
+    // Only a website or an API can be probed. Anything else links once it is ready.
+    const live = this.probeUrl() ? this.previewVisible() : this.effectiveReady()
+    return live ? `https://${host}` : null
   })
 
   protected readonly statusTitle = computed(() => {
