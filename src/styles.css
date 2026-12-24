@@ -284,6 +284,66 @@ button.danger:hover {
   background: #b91c1c;
 }
 
+/* The way into a sandbox: a blue pill with a gradient border that keeps running.
+   mattjarrett.dev has the same button. */
+.sandbox-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.8rem 2.25rem;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--color-accent);
+  background-clip: padding-box;
+  color: var(--color-on-accent);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.sandbox-btn::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  padding: 3px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #7c3aed, #a78bfa, #38bdf8, #7c3aed);
+  background-size: 300% 100%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: border-run 2.8s linear infinite;
+  transition:
+    inset 0.2s,
+    padding 0.2s;
+}
+.sandbox-btn:hover {
+  background: var(--color-accent-hover);
+  background-clip: padding-box;
+  text-decoration: none;
+}
+.sandbox-btn:hover::before {
+  inset: -5px;
+  padding: 5px;
+}
+@keyframes border-run {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 300% 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sandbox-btn::before {
+    animation: none;
+  }
+}
+
 /* ── Forms ──────────────────────────────────────────────── */
 label {
   display: flex;

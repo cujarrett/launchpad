@@ -92,7 +92,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         <div class="sandbox-ended">
           <h2>That's your 10 minutes</h2>
           <p>Launchpad cleans up everything you built.</p>
-          <a class="start-new" routerLink="/" [state]="{ pickDemo: true }">Try another demo</a>
+          <a class="sandbox-btn" routerLink="/" [state]="{ pickDemo: true }">Try another demo</a>
         </div>
       } @else {
         <div class="page-header">
@@ -292,18 +292,6 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         margin: 0.75rem 0 2rem;
         font-size: 1.1rem;
         color: var(--color-text-muted);
-      }
-      .start-new {
-        display: inline-block;
-        padding: 0.9rem 2.25rem;
-        font-size: 1.1rem;
-        font-weight: 700;
-        border-radius: 999px;
-        background: var(--color-accent);
-        color: var(--color-on-accent);
-      }
-      .start-new:hover {
-        text-decoration: none;
       }
       .files {
         margin-right: 0.5rem;

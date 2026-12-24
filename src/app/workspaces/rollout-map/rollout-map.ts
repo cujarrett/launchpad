@@ -76,18 +76,12 @@ const PARTS: Partial<Record<string, Part[]>> = {
   Spa: [IDENTITY, MESH, URL],
   Api: [IDENTITY, MESH, URL],
   Sql: [
-    {
-      label: "Persistent volume",
-      hint: "The data survives when the database restarts",
-      kinds: ["PersistentVolumeClaim", "AWS Instance"],
-      names: /^(postgres-pvc|rds-instance)$/,
-    },
     MESH,
     {
       label: "PostgreSQL",
-      hint: "The database server, started and healthy",
-      kinds: ["Deployment", "AWS Instance"],
-      names: /^(postgres-(deployment|service)|rds-instance)$/,
+      hint: "The database server and its volume, started and healthy",
+      kinds: ["Cluster", "AWS Instance"],
+      names: /^(postgres-cluster|rds-instance)$/,
     },
   ],
   NoSql: [
