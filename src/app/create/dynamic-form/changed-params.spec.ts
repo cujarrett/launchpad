@@ -38,7 +38,8 @@ describe("DynamicForm editing", () => {
     required: ["image"],
     properties: {
       image: { type: "string" },
-      replicas: { type: "integer", default: 1, minimum: 1, editable: true },
+      replicas: { type: "integer", default: 1, minimum: 1, maximum: 5, editable: true },
+      port: { type: "integer", default: 1, minimum: 1, editable: true },
       size: { type: "string", enum: ["sm", "md"], default: "sm", editable: true },
       callsClusterApi: { type: "boolean", default: false },
       workflowSpaceRef: { type: "object", required: ["name"], properties: { name: {} } },
@@ -74,15 +75,26 @@ describe("DynamicForm editing", () => {
     return { f, el, save, editResource }
   }
 
+  it("offers a short range as a list, and saves the pick as a number", async () => {
+    const { f, el, save, editResource } = await open({ image: "bar", replicas: 1 })
+    const list = [...el.querySelectorAll("select")].find((x) => x.options.length === 5)!
+    expect([...list.options].map((o) => o.text.trim())).toEqual(["1", "2", "3", "4", "5"])
+    list.selectedIndex = 2
+    list.dispatchEvent(new Event("change"))
+    f.detectChanges()
+    save()!.click()
+    expect(editResource).toHaveBeenCalledWith("foo", "foo-api", { replicas: 3 })
+  })
+
   it("waits for a change, then saves that change alone", async () => {
     const { f, el, save, editResource } = await open({ image: "bar", provides: [{ name: "baz" }] })
     expect(save()!.disabled).toBe(true)
-    el.querySelector<HTMLButtonElement>('[aria-label="Increase Replicas"]')!.click()
+    el.querySelector<HTMLButtonElement>('[aria-label="Increase Port"]')!.click()
     f.detectChanges()
     expect(save()!.disabled).toBe(false)
     save()!.click()
     await f.whenStable()
-    expect(editResource).toHaveBeenCalledWith("foo", "foo-api", { replicas: 2 })
+    expect(editResource).toHaveBeenCalledWith("foo", "foo-api", { port: 2 })
   })
 
   it("offers no Save when the API accepts no changes", async () => {

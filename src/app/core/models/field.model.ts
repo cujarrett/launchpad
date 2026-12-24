@@ -19,7 +19,8 @@ export interface FieldDef {
   description?: string
   default?: unknown
   minimum?: number
-  enum?: string[]
+  maximum?: number
+  enum?: (string | number)[]
   enumLabels?: string[]
   pattern?: string
   required: boolean
@@ -107,6 +108,7 @@ function classifyField(key: string, schema: Record<string, unknown>, required: b
     description: schema["description"] as string | undefined,
     default: schema["default"],
     ...(schema["minimum"] !== undefined ? { minimum: schema["minimum"] as number } : {}),
+    ...(schema["maximum"] !== undefined ? { maximum: schema["maximum"] as number } : {}),
     pattern: schema["pattern"] as string | undefined,
     required,
     ...(schema["editable"] ? { editable: true } : {}),
@@ -149,6 +151,15 @@ function classifyField(key: string, schema: Record<string, unknown>, required: b
 
   if (schema["type"] === "boolean") {
     return { ...base, kind: "boolean" }
+  }
+
+  // A short range of whole numbers is a list to pick from, such as 1 to 5 replicas.
+  if (schema["type"] === "integer" && base.minimum !== undefined && base.maximum !== undefined) {
+    const { minimum, maximum } = base
+    if (maximum - minimum < 20) {
+      const values = Array.from({ length: maximum - minimum + 1 }, (_, i) => minimum + i)
+      return { ...base, kind: "select", enum: values }
+    }
   }
 
   if (schema["type"] === "integer" || schema["type"] === "number") {

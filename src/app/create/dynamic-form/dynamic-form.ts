@@ -317,6 +317,7 @@ const EDIT_ONLY = new Set(["configFrom", "callsClusterApi", "slo"])
                                 <input
                                   type="number"
                                   [min]="child.minimum ?? 0"
+                                  [max]="child.maximum ?? null"
                                   step="any"
                                   [formControlName]="child.key"
                                   [placeholder]="child.default?.toString() ?? ''"
@@ -387,11 +388,11 @@ const EDIT_ONLY = new Set(["configFrom", "callsClusterApi", "slo"])
           @switch (field.kind) {
             @case ("select") {
               <select [formControlName]="controlName">
-                @if (!field.required) {
+                @if (!field.required && field.default === undefined) {
                   <option value="">- none -</option>
                 }
                 @for (opt of field.enum ?? []; track opt; let i = $index) {
-                  <option [value]="opt">{{ field.enumLabels?.[i] ?? opt }}</option>
+                  <option [ngValue]="opt">{{ field.enumLabels?.[i] ?? opt }}</option>
                 }
               </select>
             }
