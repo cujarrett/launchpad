@@ -8,7 +8,7 @@ import {
   signal,
 } from "@angular/core"
 import {
-  RESOURCE_KIND_COLORS,
+  RESOURCE_KIND_TYPES,
   Resource,
   ResourceStatus,
   statusKey,
@@ -172,7 +172,7 @@ interface Stop {
 interface Line {
   kind: string
   label: string
-  color: string
+  type: string
   y: number
   arrive: State
   build: State
@@ -293,8 +293,7 @@ const NARROW = {
           }
           <g
             class="station kind"
-            [class]="l.arrive === 'ready' ? l.build : 'idle'"
-            [style.--kind]="l.color"
+            [class]="'type-' + l.type + ' ' + (l.arrive === 'ready' ? l.build : 'idle')"
           >
             <rect
               class="box"
@@ -471,7 +470,7 @@ const NARROW = {
         fill: var(--busy);
         stroke: var(--busy);
       }
-      /* An outline while it builds, filled once ready, in the color of its card below. */
+      /* An outline while it builds, filled once ready, in the color of its box on the map. */
       .box {
         fill: var(--color-bg);
         stroke: #6b768a;
@@ -484,14 +483,14 @@ const NARROW = {
         transition: fill 0.5s;
       }
       .station.kind.run .box {
-        stroke: var(--kind);
+        stroke: var(--busy);
       }
       .station.kind.ready .box {
-        fill: var(--kind);
-        stroke: var(--kind);
+        fill: var(--tile);
+        stroke: var(--tile);
       }
       .station.kind.ready .name {
-        fill: var(--color-on-accent);
+        fill: var(--tile-text);
       }
       .ring {
         fill: none;
@@ -635,7 +634,7 @@ export class RolloutMap {
       return {
         kind,
         label: LINES[kind] ?? kind,
-        color: RESOURCE_KIND_COLORS[kind as keyof typeof RESOURCE_KIND_COLORS],
+        type: RESOURCE_KIND_TYPES[kind as keyof typeof RESOURCE_KIND_TYPES],
         y,
         arrive: status || ready ? "ready" : r ? "run" : "idle",
         build: ready ? "ready" : status ? "run" : "idle",

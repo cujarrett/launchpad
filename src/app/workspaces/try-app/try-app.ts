@@ -79,7 +79,7 @@ function trend(readings: number[], usual: number | undefined) {
       @if (stores(); as list) {
         <ul>
           @for (s of list; track s.key) {
-            <li>
+            <li class="type-data">
               <div class="reading">
                 {{ s.name }}
                 <strong>{{ s.ok ? (s.ms === null ? "OK" : s.ms + " ms") : "Starting…" }}</strong>
@@ -144,7 +144,7 @@ function trend(readings: number[], usual: number | undefined) {
       li {
         padding: 0.7rem 1.1rem;
         border-radius: 18px;
-        background: var(--color-bg);
+        background: var(--tile);
         font-weight: 600;
         text-align: left;
         animation: rise 0.45s ease-out backwards;
@@ -166,6 +166,7 @@ function trend(readings: number[], usual: number | undefined) {
         column-gap: 0.5rem;
       }
       strong {
+        color: var(--color-accent);
         font-size: 1.7rem;
         line-height: 1.2;
         letter-spacing: -0.02em;
@@ -181,7 +182,7 @@ function trend(readings: number[], usual: number | undefined) {
       }
       path {
         fill: none;
-        stroke: #19e0e6;
+        stroke: var(--color-accent);
         stroke-width: 3;
         stroke-linecap: round;
         stroke-linejoin: round;

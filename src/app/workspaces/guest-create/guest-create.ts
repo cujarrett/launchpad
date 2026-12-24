@@ -3,7 +3,7 @@ import { KindIcon } from "../../core/kind-icon/kind-icon"
 import { techParts } from "../../core/tech-text"
 import {
   ResourceKind,
-  RESOURCE_KIND_COLORS,
+  RESOURCE_KIND_TYPES,
   RESOURCE_KIND_LABELS,
 } from "../../core/models/workspace.model"
 
@@ -48,7 +48,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
       <div class="cards">
         @for (k of guestKinds; track k) {
           <button class="card" type="button" (click)="picked.emit(k)">
-            <span class="disc" [style.--kind]="colors[k]"
+            <span class="disc" [class]="'type-' + types[k]"
               ><app-kind-icon class="kind-icon" [kind]="k"
             /></span>
             <span class="card-title">{{ demo[k]?.title ?? labels[k] }}</span>
@@ -111,7 +111,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
         border-color: rgba(255, 255, 255, 0.25);
       }
       .card:focus-visible {
-        outline: 2px solid #a78bfa;
+        outline: 2px solid var(--color-accent);
         outline-offset: 2px;
       }
       .disc {
@@ -120,8 +120,8 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
         border-radius: 50%;
         display: grid;
         place-items: center;
-        background: color-mix(in srgb, var(--kind) 22%, transparent);
-        color: var(--kind);
+        background: var(--tile);
+        color: var(--tile-text);
         font-size: 1.3rem;
       }
       .card-title {
@@ -194,6 +194,6 @@ export class GuestCreate {
   protected readonly guestKinds = GUEST_KINDS
   protected readonly labels = RESOURCE_KIND_LABELS
   protected readonly demo = DEMO_CARDS
-  protected readonly colors = RESOURCE_KIND_COLORS
+  protected readonly types = RESOURCE_KIND_TYPES
   protected readonly techParts = techParts
 }

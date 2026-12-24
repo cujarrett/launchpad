@@ -16,7 +16,8 @@ import {
   ResourceKind,
   ResourceStatus,
   RESOURCE_KIND_LABELS,
-  RESOURCE_KIND_COLORS,
+  RESOURCE_KIND_TYPES,
+  ResourceType,
   statusKey,
 } from "../../core/models/workspace.model"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
@@ -59,7 +60,8 @@ interface DiagramNode {
   // A resource kind draws its SVG icon; the users node has no kind and uses text.
   icon: string
   iconKind?: ResourceKind
-  color: string
+  // Colors the tag once it is ready. Boxes outside the workspace stay plain.
+  type?: ResourceType
   // Resource name whose SSE status this node reflects. Derived nodes (cache,
   // MariaDB) inherit their parent resource's status. Null = no status (users).
   statusName: string | null
@@ -278,6 +280,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                 @let ok = status !== null && status.synced && status.ready;
                 <div
                   class="arch-node"
+                  [class]="node.type ? 'type-' + node.type : ''"
                   [class.arch-node--user]="node.isUser || node.isExternal"
                   [class.arch-node--ok]="ok"
                   [class.arch-node--warn]="status !== null && !ok"
@@ -291,19 +294,18 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   (keydown.space)="$event.preventDefault(); pick(node)"
                   [style.left.px]="node.x"
                   [style.top.px]="node.y"
-                  [style.--node-color]="node.color"
                   (mouseenter)="hovered.set(node.id)"
                   (mouseleave)="hovered.set(null)"
                 >
                   <div class="arch-node-top">
-                    <span class="arch-node-icon">
+                    <span class="arch-node-tag">
                       @if (node.iconKind) {
                         <app-kind-icon [kind]="node.iconKind" />
                       } @else {
                         <app-kind-icon [icon]="node.icon" />
                       }
+                      <span class="arch-node-kind">{{ node.kindLabel }}</span>
                     </span>
-                    <span class="arch-node-kind">{{ node.kindLabel }}</span>
                     @if (node.replicas) {
                       <span class="arch-node-count" [title]="node.replicas + ' replicas'"
                         >×{{ node.replicas }}</span
@@ -384,7 +386,7 @@ export class WorkspaceArch {
       kindLabel: RESOURCE_KIND_LABELS[r.kind] ?? r.kind,
       icon: "",
       iconKind: r.kind,
-      color: RESOURCE_KIND_COLORS[r.kind] ?? "#888",
+      type: RESOURCE_KIND_TYPES[r.kind],
       statusName: statusKey(r.kind, r.name),
       resource: r.name,
       replicas: Number(r.spec["replicas"]) > 1 ? Number(r.spec["replicas"]) : undefined,
@@ -428,7 +430,7 @@ export class WorkspaceArch {
           kindLabel: RESOURCE_KIND_LABELS["Cache"],
           icon: "",
           iconKind: "Cache",
-          color: RESOURCE_KIND_COLORS["Cache"],
+          type: "data",
           statusName: statusKey(r.kind, r.name),
           resource: r.name,
         })
@@ -444,7 +446,7 @@ export class WorkspaceArch {
         kindLabel: "MariaDB",
         icon: "",
         iconKind: "Sql",
-        color: RESOURCE_KIND_COLORS["Sql"],
+        type: "data",
         statusName: statusKey(r.kind, r.name),
         resource: r.name,
       })
@@ -470,7 +472,6 @@ export class WorkspaceArch {
         label: "users",
         kindLabel: "Internet",
         icon: "globe",
-        color: "#8492a6",
         statusName: null,
         isUser: true,
       })
@@ -493,7 +494,6 @@ export class WorkspaceArch {
           kindLabel: `API · ${ns}`,
           icon: "",
           iconKind: "Api",
-          color: RESOURCE_KIND_COLORS["Api"],
           statusName: null,
           isExternal: true,
         })
@@ -508,7 +508,6 @@ export class WorkspaceArch {
           label,
           kindLabel,
           icon: "globe",
-          color: "#8492a6",
           statusName: null,
           isExternal: true,
         })
@@ -575,7 +574,6 @@ export class WorkspaceArch {
             label: c.app,
             kindLabel: "Another workspace",
             icon: "globe",
-            color: "#8492a6",
             statusName: null,
             isExternal: true,
           })

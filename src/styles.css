@@ -25,6 +25,24 @@
   --font-mono: "JetBrains Mono", "Fira Code", monospace;
 }
 
+/* One fill per type of thing, the same as the demo app's tiles. */
+.type-app {
+  --tile: #8fff00;
+  --tile-text: #161a21;
+}
+.type-data {
+  --tile: #10122b;
+  --tile-text: #ffffff;
+}
+.type-workflow {
+  --tile: #ff2ec4;
+  --tile-text: #161a21;
+}
+.type-security {
+  --tile: #4b22ff;
+  --tile-text: #ffffff;
+}
+
 /* ── Reset ──────────────────────────────────────────────── */
 *,
 *::before,
@@ -566,8 +584,12 @@ app-resource-card.expanded {
 }
 
 .resource-card .kind {
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  background: var(--tile);
+  color: var(--tile-text);
   font-size: 0.8125rem;
-  color: var(--color-text-muted);
+  font-weight: 600;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -1159,6 +1181,7 @@ details.advanced-fields .form-fields {
   border-radius: var(--radius-sm);
   padding: 0.45rem 0.8rem;
   background: var(--color-bg);
+  color: var(--color-text);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1188,17 +1211,25 @@ details.advanced-fields .form-fields {
   gap: 0.3rem;
 }
 
-.arch-node-icon {
-  font-size: 0.875rem;
-  line-height: 1;
-  flex-shrink: 0;
-  color: var(--node-color);
-}
-
-.arch-node-kind {
+/* Only the tag has color, so a big map stays calm. It fills in once the thing runs. */
+.arch-node-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   font-size: 0.6875rem;
+  line-height: 1;
   color: var(--color-text-muted);
   white-space: nowrap;
+  transition:
+    background 0.5s,
+    color 0.5s;
+}
+.arch-node--ok .arch-node-tag {
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+  background: var(--tile);
+  color: var(--tile-text);
+  font-weight: 600;
 }
 
 .arch-node[role="button"] {
@@ -1220,7 +1251,6 @@ details.advanced-fields .form-fields {
   margin-left: auto;
   font-size: 0.8125rem;
   font-weight: 700;
-  color: var(--color-text);
 }
 .arch-node-count + .arch-node-dot {
   margin-left: 0.3rem;
@@ -1250,7 +1280,6 @@ details.advanced-fields .form-fields {
   font-size: 0.8125rem;
   font-weight: 500;
   font-family: var(--font-mono);
-  color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

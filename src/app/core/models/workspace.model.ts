@@ -37,26 +37,23 @@ export const RESOURCE_KIND_LABELS: Record<ResourceKind, string> = {
   ManagedSecret: "Managed Secret",
 }
 
-// One color per type of thing, the same four the demo app uses.
-const APP = "#8fff00"
-const CLOUD = "#19e0e6"
-const FLOW = "#ff2ec4"
-const SECRET = "#ffffff"
+// Each type has one color, set in styles.css and the same as the demo app's tiles.
+export type ResourceType = "app" | "data" | "workflow" | "security"
 
-export const RESOURCE_KIND_COLORS: Record<ResourceKind, string> = {
-  Spa: APP,
-  Api: APP,
-  Wordpress: APP,
-  GraphApi: APP,
-  FederatedGraph: APP,
-  Sql: CLOUD,
-  NoSql: CLOUD,
-  ObjectStorage: CLOUD,
-  Cache: CLOUD,
-  Topic: FLOW,
-  Subscription: FLOW,
-  WorkflowSpace: FLOW,
-  ManagedSecret: SECRET,
+export const RESOURCE_KIND_TYPES: Record<ResourceKind, ResourceType> = {
+  Spa: "app",
+  Api: "app",
+  Wordpress: "app",
+  GraphApi: "app",
+  FederatedGraph: "app",
+  Sql: "data",
+  NoSql: "data",
+  ObjectStorage: "data",
+  Cache: "data",
+  Topic: "workflow",
+  Subscription: "workflow",
+  WorkflowSpace: "workflow",
+  ManagedSecret: "security",
 }
 
 // File names in public/icons. Lucide (ISC) for generic kinds, Simple Icons (CC0) for brands.

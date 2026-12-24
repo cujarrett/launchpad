@@ -105,9 +105,9 @@ export const PIPELINE_NODES = [
         font-size: 0.85rem;
       }
       .pm-node--active {
-        color: #c4b5fd;
-        background: rgba(124, 58, 237, 0.2);
-        border-color: #7c3aed;
+        color: var(--color-text);
+        background: rgba(106, 77, 255, 0.2);
+        border-color: #6a4dff;
         animation: pulse-node 1.8s ease-in-out infinite;
       }
       .pm-node--pending {
@@ -116,10 +116,10 @@ export const PIPELINE_NODES = [
       @keyframes pulse-node {
         0%,
         100% {
-          box-shadow: 0 0 6px rgba(124, 58, 237, 0.3);
+          box-shadow: 0 0 6px rgba(106, 77, 255, 0.3);
         }
         50% {
-          box-shadow: 0 0 16px rgba(124, 58, 237, 0.65);
+          box-shadow: 0 0 16px rgba(106, 77, 255, 0.65);
         }
       }
       .pm-pulse {
@@ -130,7 +130,7 @@ export const PIPELINE_NODES = [
         position: absolute;
         inset: -5px;
         border-radius: 50%;
-        border: 1.5px solid rgba(124, 58, 237, 0.45);
+        border: 1.5px solid rgba(106, 77, 255, 0.45);
         animation: pulse-ring 1.8s ease-out infinite;
         pointer-events: none;
       }
@@ -158,7 +158,7 @@ export const PIPELINE_NODES = [
       }
       .pm-label--active {
         opacity: 0.7;
-        color: #c4b5fd;
+        color: var(--color-text);
       }
       .pm-connector {
         flex: 1;
@@ -175,7 +175,7 @@ export const PIPELINE_NODES = [
         background: rgba(255, 255, 255, 0.1);
       }
       .pm-connector--active {
-        background: rgba(124, 58, 237, 0.2);
+        background: rgba(106, 77, 255, 0.2);
       }
       .pm-connector--active::after {
         content: "";
@@ -186,8 +186,8 @@ export const PIPELINE_NODES = [
         right: 0;
         background: repeating-linear-gradient(
           90deg,
-          #7c3aed 0,
-          #7c3aed 8px,
+          #6a4dff 0,
+          #6a4dff 8px,
           transparent 8px,
           transparent 18px
         );

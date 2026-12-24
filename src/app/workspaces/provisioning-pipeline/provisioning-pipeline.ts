@@ -316,7 +316,7 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
       }
 
       .row--active .section-label {
-        color: #c4b5fd;
+        color: var(--color-text);
       }
 
       .section-duration {
@@ -364,7 +364,7 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
       }
 
       .row--active .subsection-label {
-        color: #c4b5fd;
+        color: var(--color-text);
         opacity: 1;
       }
 
@@ -471,10 +471,10 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
         width: 11px;
         height: 11px;
         border-radius: 50%;
-        border: 1.5px solid rgba(124, 58, 237, 0.25);
-        border-top-color: #7c3aed;
+        border: 1.5px solid rgba(106, 77, 255, 0.25);
+        border-top-color: #6a4dff;
         animation: spin 0.7s linear infinite;
-        box-shadow: 0 0 5px rgba(124, 58, 237, 0.35);
+        box-shadow: 0 0 5px rgba(106, 77, 255, 0.35);
       }
       @keyframes spin {
         to {
@@ -506,7 +506,7 @@ function item(key: string, label: string, detail: string, status: RowStatus): St
       }
 
       .section-row.row--active .section-label {
-        background: linear-gradient(90deg, #c4b5fd 20%, #ede9fe 50%, #c4b5fd 80%);
+        background: linear-gradient(90deg, #aeb7c6 20%, #ffffff 50%, #aeb7c6 80%);
         background-size: 200% 100%;
         -webkit-background-clip: text;
         background-clip: text;

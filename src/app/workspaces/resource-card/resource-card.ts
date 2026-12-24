@@ -16,7 +16,7 @@ import {
   ResourceKind,
   ResourceStatus,
   RESOURCE_KIND_LABELS,
-  RESOURCE_KIND_COLORS,
+  RESOURCE_KIND_TYPES,
 } from "../../core/models/workspace.model"
 import { WorkspaceService } from "../../core/services/workspace.service"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
@@ -30,12 +30,10 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
   template: `
     <div class="resource-card" [class.expanded]="expanded()">
       <div class="resource-card-row" (click)="confirming.set(false); toggled.emit()">
-        <span class="kind">
-          <app-kind-icon
-            class="kind-icon"
-            [kind]="resource().kind"
-            [style.color]="kindColor(resource().kind)"
-          />{{ kindLabel(resource().kind) }}</span
+        <span class="kind" [class]="'type-' + kindType(resource().kind)">
+          <app-kind-icon class="kind-icon" [kind]="resource().kind" />{{
+            kindLabel(resource().kind)
+          }}</span
         >
         <span class="name" [title]="resource().name">{{ resource().name }}</span>
         <span
@@ -280,8 +278,7 @@ export class ResourceCard {
 
   kindLabel = (kind: string) =>
     RESOURCE_KIND_LABELS[kind as keyof typeof RESOURCE_KIND_LABELS] ?? kind
-  kindColor = (kind: string) =>
-    RESOURCE_KIND_COLORS[kind as keyof typeof RESOURCE_KIND_COLORS] ?? "#fff"
+  kindType = (kind: string) => RESOURCE_KIND_TYPES[kind as keyof typeof RESOURCE_KIND_TYPES]
 
   onConnectionsChanged(refs: { withSql: boolean; withCache: boolean }) {
     this.connectionsUpdateError.set(null)
