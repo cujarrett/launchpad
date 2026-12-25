@@ -13,13 +13,26 @@ import { firstValueFrom } from "rxjs"
 import { WorkspaceService } from "../core/services/workspace.service"
 import { httpErrorMessage } from "../core/http-error"
 import { RoleService } from "../core/services/role.service"
-import { Workspace } from "../core/models/workspace.model"
+import { GUEST_TTL_MS, Workspace } from "../core/models/workspace.model"
 import { SandboxMap } from "../sandbox-map/sandbox-map"
 import { GuestCreate } from "./guest-create/guest-create"
 import { ResourceKind } from "../core/models/workspace.model"
 import { WorkspaceList } from "./workspace-list/workspace-list"
 
 const GUEST_MAX = 10
+const MY_SANDBOXES_KEY = "launchpad:my-sandboxes"
+
+function readMySandboxes(): Record<string, number> {
+  try {
+    const stored: Record<string, number> = JSON.parse(
+      localStorage.getItem(MY_SANDBOXES_KEY) ?? "{}",
+    )
+    const oldest = Date.now() - GUEST_TTL_MS - 5 * 60_000
+    return Object.fromEntries(Object.entries(stored).filter(([, at]) => at > oldest))
+  } catch {
+    return {}
+  }
+}
 
 const GUEST_WORDS_1 = [
   "atomic",
@@ -117,7 +130,6 @@ function pickGuestName(
     <div class="page" [class.narrow]="!roleService.isContributor() && !showPicker()">
       @if (showPicker()) {
         <app-guest-create
-          [guestName]="newGuestName()"
           (picked)="launchGuestWorkspace($event)"
           (cancelled)="pickingDemo.set(false)"
         />
@@ -201,12 +213,16 @@ function pickGuestName(
           <section [class.last]="roleService.isContributor()">
             <p class="section-label">
               Active sandboxes · {{ slotsRemaining() }} of {{ guestMax }} free
+              @if (hasMine()) {
+                · yours is blue
+              }
             </p>
             <div class="card-grid">
               @for (workspace of guestWorkspaces(); track workspace.name) {
                 <a
                   class="workspace-tile guest-tile"
                   [class.expired]="!!workspace.expiresAt && isExpired(workspace.expiresAt)"
+                  [class.mine]="isMine(workspace.name)"
                   [routerLink]="['/workspaces', workspace.name]"
                 >
                   <span class="guest-name">{{ workspace.name.replace("guest-", "") }}</span>
@@ -214,6 +230,10 @@ function pickGuestName(
                     <span class="guest-ttl" [class.expiring]="isExpiringSoon(workspace.expiresAt)">
                       {{ countdown(workspace.expiresAt) }}
                     </span>
+                    <span
+                      class="guest-bar"
+                      [style.width.%]="percentLeft(workspace.expiresAt)"
+                    ></span>
                   }
                 </a>
               }
@@ -249,12 +269,12 @@ function pickGuestName(
         display: flex;
         flex-direction: column;
         width: 100%;
-        max-width: 1080px;
+        max-width: 72rem;
         padding-block: 1rem 0.75rem;
       }
-      /* Visitors get a 720px column, so each name sits close to its icons. */
+      /* Visitors get a 48rem column, so each name sits close to its icons. */
       .page.narrow {
-        max-width: calc(720px + 3rem);
+        max-width: calc(48rem + 3rem);
       }
       /* Four sandboxes per row, so all ten take three rows. */
       @media (min-width: 768px) {
@@ -288,7 +308,7 @@ function pickGuestName(
       /* Ten sandboxes make two rows of five for the owner,
          or five rows of two on a phone. */
       .card-grid {
-        grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(12.67rem, 100%), 1fr));
         gap: 0.5rem;
       }
       .workspace-tile {
@@ -312,6 +332,29 @@ function pickGuestName(
         display: flex;
         align-items: baseline;
         gap: 0.6rem;
+        overflow: hidden;
+      }
+      /* The sandbox this browser launched is the one solid blue tile. */
+      .guest-tile.mine,
+      .guest-tile.mine:hover {
+        background: var(--color-accent);
+        border-color: var(--color-accent);
+        color: var(--color-on-accent);
+      }
+      /* Shrinks from full width to nothing over the sandbox's ten minutes. */
+      .guest-bar {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 3px;
+        background: var(--color-line);
+        transition: width 1s linear;
+      }
+      .mine .guest-bar {
+        background: var(--color-on-accent);
+      }
+      .expiring ~ .guest-bar {
+        background: var(--color-warning);
       }
       .guest-name {
         min-width: 0;
@@ -343,9 +386,16 @@ function pickGuestName(
         color: #f59e0b;
         font-weight: 600;
       }
-      .expired .guest-ttl {
+      .expired .guest-ttl,
+      .mine .guest-ttl {
         color: inherit;
+        opacity: 1;
+      }
+      .expired .guest-ttl {
         font-weight: inherit;
+      }
+      .mine .expiring ~ .guest-bar {
+        background: var(--color-on-accent);
       }
       .sandbox-cta {
         display: flex;
@@ -404,7 +454,7 @@ function pickGuestName(
         font-size: 0.88rem;
         opacity: 0.65;
         margin: 0;
-        max-width: 560px;
+        max-width: 37.33rem;
         line-height: 1.55;
       }
     `,
@@ -424,9 +474,11 @@ export class Workspaces implements OnInit, OnDestroy {
     this.workspaces()
       .filter((w) => w.isGuest)
       .sort((a, b) => {
+        // Your own sandbox comes first, then the newest.
+        const mine = Number(this.isMine(b.name)) - Number(this.isMine(a.name))
         const at = a.expiresAt ? new Date(a.expiresAt).getTime() : 0
         const bt = b.expiresAt ? new Date(b.expiresAt).getTime() : 0
-        return bt - at
+        return mine || bt - at
       }),
   )
   protected readonly loading = signal(true)
@@ -440,8 +492,6 @@ export class Workspaces implements OnInit, OnDestroy {
 
   // Guest workspace creation. The sandbox is made only once a demo is picked.
   protected readonly pickingDemo = signal(false)
-  // Picked when the demos open, so a visitor sees their address before they click.
-  protected readonly newGuestName = signal("")
   protected readonly showPicker = computed(
     () =>
       !this.roleService.isContributor() && this.pickingDemo() && this.guestCount() < this.guestMax,
@@ -462,7 +512,12 @@ export class Workspaces implements OnInit, OnDestroy {
   )
   protected readonly slotsRemaining = computed(() => this.guestMax - this.guestCount())
   protected readonly sandboxFullMessage = computed(() => {
-    return `All ${this.guestMax} sandbox slots are in use. Try again in a few minutes.`
+    const ends = this.workspaces()
+      .filter((w) => w.isGuest && w.expiresAt && !this.isExpired(w.expiresAt))
+      .map((w) => w.expiresAt!)
+      .sort()
+    const next = ends.length ? ` The next one opens in about ${this.countdown(ends[0])}.` : ""
+    return `All ${this.guestMax} sandbox slots are in use.${next}`
   })
 
   async ngOnInit() {
@@ -511,6 +566,18 @@ export class Workspaces implements OnInit, OnDestroy {
     return `${m}:${s.toString().padStart(2, "0")}`
   }
 
+  protected percentLeft(expiresAt: string): number {
+    this.tick()
+    const remaining = new Date(expiresAt).getTime() - Date.now()
+    return Math.max(0, Math.min(100, (remaining / GUEST_TTL_MS) * 100))
+  }
+
+  protected readonly hasMine = computed(() => this.workspaces().some((w) => this.isMine(w.name)))
+
+  protected isMine(name: string): boolean {
+    return name in this.mySandboxes
+  }
+
   protected isExpired(expiresAt: string): boolean {
     this.tick()
     return new Date(expiresAt).getTime() <= Date.now()
@@ -548,6 +615,19 @@ export class Workspaces implements OnInit, OnDestroy {
 
   // ── Guest workspace ────────────────────────────────────
 
+  // Sandboxes this browser launched, by name and launch time.
+  // Names get reused, so an entry lasts only as long as a sandbox can.
+  private readonly mySandboxes = readMySandboxes()
+
+  private rememberSandbox(name: string) {
+    try {
+      localStorage.setItem(
+        MY_SANDBOXES_KEY,
+        JSON.stringify({ ...this.mySandboxes, [name]: Date.now() }),
+      )
+    } catch {}
+  }
+
   private activeGuestWords(): { full: Set<string>; word1s: Set<string>; word2s: Set<string> } {
     const names = this.workspaces()
       .filter((w) => w.isGuest)
@@ -568,15 +648,13 @@ export class Workspaces implements OnInit, OnDestroy {
   }
 
   protected openPicker() {
-    this.newGuestName.set(this.freshGuestName())
     this.pickingDemo.set(true)
   }
 
   // The sandbox page makes the create call, so it can show the rollout straight away.
   async launchGuestWorkspace(kind: ResourceKind) {
-    // Someone else may have taken the name while the demos were open.
-    const taken = this.activeGuestWords().full.has(this.newGuestName())
-    const name = taken ? this.freshGuestName() : this.newGuestName()
+    const name = this.freshGuestName()
+    this.rememberSandbox(`guest-${name}`)
     await this.router.navigate(["/workspaces", `guest-${name}`], {
       state: { newGuest: { name, kind } },
     })

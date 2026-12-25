@@ -239,9 +239,9 @@ describe("WorkspaceArch", () => {
 
     const el: HTMLElement = fixture.nativeElement
     const canvas = el.querySelector<HTMLElement>(".arch-canvas")!
-    const canvasW = parseFloat(canvas.style.width)
+    const canvasW = Math.round(parseFloat(canvas.style.width) * 15)
     for (const node of el.querySelectorAll<HTMLElement>(".arch-node")) {
-      expect(parseFloat(node.style.left) + 212).toBeLessThanOrEqual(canvasW)
+      expect(Math.round(parseFloat(node.style.left) * 15) + 212).toBeLessThanOrEqual(canvasW)
     }
   })
 
@@ -362,7 +362,7 @@ describe("WorkspaceArch", () => {
     const box = [...el.querySelectorAll<HTMLElement>(".arch-node")].find((n) =>
       n.textContent?.includes("foo-token"),
     )!
-    const top = parseFloat(box.style.top)
+    const top = Math.round(parseFloat(box.style.top) * 15)
     const call = arrows(fixture).indexOf("foo-api ← host/api.example.com")
     const d = el.querySelectorAll(".arch-edge")[call].getAttribute("d")!
     // The end of each stretch. The two in the middle are where it passes the secret.
@@ -421,7 +421,7 @@ describe("WorkspaceArch", () => {
     expect(el.querySelectorAll(".arch-edge")).toHaveLength(2)
     const box = el.querySelector(".arch-boundary")!
     const x = Number(box.getAttribute("x"))
-    const canvas = Number(el.querySelector(".arch-svg")!.getAttribute("width"))
+    const canvas = Number(el.querySelector(".arch-svg")!.getAttribute("viewBox")!.split(" ")[2])
     expect(x).toBeGreaterThan(0)
     expect(x + Number(box.getAttribute("width"))).toBeLessThan(canvas)
   })

@@ -1,3 +1,6 @@
+// Must match guestTTL in launchpad-api's guest.go.
+export const GUEST_TTL_MS = 10 * 60 * 1000
+
 export interface Workspace {
   name: string
   isGuest: boolean

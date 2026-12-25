@@ -62,7 +62,9 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-sans);
-  font-size: 15px;
+  /* 15px on a 14 inch MacBook Pro (1512 x 861) and smaller.
+     Bigger windows scale the whole page up, to 19px on a Studio Display. */
+  font-size: clamp(15px, min(100vw / 100.8, 100vh / 57.4), 19px);
   line-height: 1.6;
   /* Evens out short lines, so no word is left alone on the last one. */
   text-wrap: balance;
@@ -186,7 +188,7 @@ h3 {
 
 /* ── Page shell ─────────────────────────────────────────── */
 .page {
-  max-width: 960px;
+  max-width: 64rem;
   margin: 0 auto;
   padding: 1.5rem 1.5rem 1.25rem;
 }
@@ -452,9 +454,9 @@ form {
 
 .card-grid {
   display: grid;
-  /* min() so the track collapses to the container on phones - a bare 360px
+  /* min() so the track collapses to the container on phones - a bare 24rem
      floor overflows a 393px viewport and pushes the tiles off-centre. */
-  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr));
   gap: 1rem;
 }
 
@@ -510,7 +512,7 @@ form {
   top: 5rem;
   right: 1rem;
   bottom: 1rem;
-  width: 420px;
+  width: 28rem;
   overflow-y: auto;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   animation: panel-in 0.25s ease-out;
@@ -550,7 +552,7 @@ form {
 /* Laptops and up have room for both, so the page makes way. */
 @media (min-width: 1100px) {
   .page.with-panel {
-    margin-right: 452px;
+    margin-right: 30.13rem;
   }
 }
 @media (max-width: 480px) {
@@ -798,12 +800,12 @@ fieldset.sub-group {
   margin-bottom: 1rem;
 }
 fieldset.sub-group select {
-  max-width: 260px;
+  max-width: 17.33rem;
   width: 100%;
 }
 fieldset.sub-group input[type="text"],
 fieldset.sub-group input[type="number"] {
-  max-width: 280px;
+  max-width: 18.67rem;
 }
 fieldset.sub-group legend {
   padding: 0 0.4rem;
@@ -927,7 +929,7 @@ details.advanced-fields .form-fields {
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--color-text-muted);
-  min-width: 110px;
+  min-width: 7.33rem;
   flex-shrink: 0;
 }
 .connection-row select {
@@ -1022,7 +1024,7 @@ details.advanced-fields .form-fields {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  min-width: 180px;
+  min-width: 12rem;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 .picker-opt {
@@ -1131,8 +1133,9 @@ details.advanced-fields .form-fields {
 /* ── Nodes ── */
 .arch-node {
   position: absolute;
-  width: 212px;
-  height: 64px;
+  /* 212 x 64 at the 15px root size, the box the layout code assumes. */
+  width: calc(212rem / 15);
+  height: calc(64rem / 15);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 0.45rem 0.8rem;

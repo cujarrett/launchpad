@@ -38,21 +38,21 @@ interface Part {
 
 const IDENTITY: Part = {
   label: "SPIFFE identity",
-  hint: "A signed ID that proves which app is calling",
+  hint: "The app proves who it is with a signed ID, so no password is stored anywhere",
   kinds: ["ServiceAccount"],
   names: /^serviceaccount$/,
   instant: true,
 }
 const MESH: Part = {
   label: "Service mesh mTLS",
-  hint: "Traffic is encrypted, and only allowed callers get in",
+  hint: "Traffic is encrypted and only named callers get in, with no network setup by the team",
   kinds: ["PeerAuthentication", "AuthorizationPolicy", "Sidecar"],
   names: /^(connection-(?!egress).*|sql-caller-authz|postgres-(peerauth|authz))$/,
   instant: true,
 }
 const URL: Part = {
   label: "Public URL",
-  hint: "A public HTTPS address with a rate limit",
+  hint: "A public HTTPS address with a certificate and a rate limit, with no ticket filed",
   kinds: ["HTTPRoute"],
   names: /^(httproute|.*-middleware)$/,
   instant: true,
@@ -65,7 +65,7 @@ const DEPLOYMENT: Part = {
 }
 const awsAccess = (names: RegExp): Part => ({
   label: "AWS access",
-  hint: "A role for this store only, with no stored keys",
+  hint: "A role for this store only, traded for the app's signed ID, so no AWS keys exist to leak",
   kinds: ["AWS Role"],
   names,
   madeBy: "Api",
@@ -79,17 +79,27 @@ const PARTS: Partial<Record<string, Part[]>> = {
     MESH,
     {
       label: "PostgreSQL",
-      hint: "The database server and its volume, started and healthy",
+      hint: "A database server and its volume, healthy, with no request to a database team",
       kinds: ["Cluster", "AWS Instance"],
       names: /^(postgres-cluster|rds-instance)$/,
     },
   ],
   NoSql: [
-    { label: "Table", hint: "A DynamoDB table", kinds: ["AWS Table"], names: /^table$/ },
+    {
+      label: "Table",
+      hint: "A DynamoDB table, made from one line in Git",
+      kinds: ["AWS Table"],
+      names: /^table$/,
+    },
     awsAccess(/^role-nosql$/),
   ],
   ObjectStorage: [
-    { label: "Bucket", hint: "An S3 bucket", kinds: ["AWS Bucket"], names: /^bucket$/ },
+    {
+      label: "Bucket",
+      hint: "An S3 bucket, made from one line in Git",
+      kinds: ["AWS Bucket"],
+      names: /^bucket$/,
+    },
     awsAccess(/^role-object-storage-/),
   ],
   WorkflowSpace: [
@@ -122,7 +132,7 @@ const WORKFLOW_API: Part[] = [
 
 const BINDING: Part = {
   label: "Service binding",
-  hint: "The API gets each address and login as a private file, so nobody copies a password",
+  hint: "Connection details and credentials arrive as files in a folder, so the app just reads them with no setup",
   kinds: [],
   names: /^(cache|binding-secret-.*)$/,
 }
@@ -278,6 +288,7 @@ const NARROW = {
               class="stop"
               [class.ready]="s.ready"
               [class.next]="s.next"
+              [class.told]="fact()[0]?.label === s.label"
               [style.--i]="$index"
               text-anchor="middle"
             >
@@ -480,6 +491,14 @@ const NARROW = {
       }
       .stop {
         animation: appear 0.5s ease-out;
+      }
+      /* The stop the line under the map is explaining. */
+      .stop.told text {
+        fill: #fff;
+        font-weight: 700;
+      }
+      .stop.told .dot {
+        stroke: #fff;
       }
       .dot {
         fill: var(--color-bg);
@@ -788,12 +807,15 @@ export class RolloutMap {
     const state = this.stages()[i]?.state
     return state === "done" ? "ready" : state === "active" ? "run" : "idle"
   }
-  // Explains one stop at a time, going round every stop the rollout has reached.
+  // Explains one stop at a time. A stop that just turned green goes first,
+  // then it goes round every stop the rollout has reached.
   private readonly turn = signal(0)
+  private readonly justReady = signal<string | null>(null)
   protected readonly fact = computed(() => {
     const reached = this.lines().flatMap((l) => l.stops.filter((s) => s.ready || s.next))
     const facts = reached.filter((s, i) => reached.findIndex((o) => o.label === s.label) === i)
-    return facts.length ? [facts[this.turn() % facts.length]] : []
+    const fresh = facts.find((s) => s.label === this.justReady())
+    return fresh ? [fresh] : facts.length ? [facts[this.turn() % facts.length]] : []
   })
 
   // The box whose steps are listed under the map.
@@ -826,18 +848,28 @@ export class RolloutMap {
   constructor() {
     // A page opened mid-build gets every earlier step at once, so those show no time.
     const opened = Date.now()
+    const nextFact = () => {
+      this.justReady.set(null)
+      this.turn.update((n) => n + 1)
+    }
+    let timer = setInterval(nextFact, FACT_MS)
     effect(() => {
       const done = this.lines().flatMap((l) =>
         l.stops.filter((s) => s.ready).map((s) => `${l.kind}/${s.label}`),
       )
       untracked(() => {
-        const at = Date.now() - opened < SNAPSHOT_MS ? "" : (this.elapsed() ?? "")
+        const early = Date.now() - opened < SNAPSHOT_MS
+        const at = early ? "" : (this.elapsed() ?? "")
         const fresh = done.filter((k) => this.readyTimes()[k] === undefined)
         if (!fresh.length) return
         this.readyTimes.update((t) => ({ ...t, ...Object.fromEntries(fresh.map((k) => [k, at])) }))
+        // A stop that turns green while the guest watches gets its full time under the map.
+        if (early) return
+        this.justReady.set(fresh[fresh.length - 1].split("/")[1])
+        clearInterval(timer)
+        timer = setInterval(nextFact, FACT_MS)
       })
     })
-    const timer = setInterval(() => this.turn.update((n) => n + 1), FACT_MS)
     inject(DestroyRef).onDestroy(() => clearInterval(timer))
   }
 

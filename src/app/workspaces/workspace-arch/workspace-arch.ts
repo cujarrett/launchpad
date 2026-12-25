@@ -146,19 +146,20 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
         @if (layout(); as l) {
           <div
             class="arch-scaler"
-            [style.width.px]="scaledWidth()"
-            [style.height.px]="scaledHeight()"
+            [style.width.rem]="scaledWidth() / ROOT_PX"
+            [style.height.rem]="scaledHeight() / ROOT_PX"
           >
             <div
               class="arch-canvas"
-              [style.width.px]="l.width"
-              [style.height.px]="l.height"
+              [style.width.rem]="l.width / ROOT_PX"
+              [style.height.rem]="l.height / ROOT_PX"
               [style.transform]="'scale(' + scale() + ')'"
             >
               <svg
                 class="arch-svg"
-                [attr.width]="l.width"
-                [attr.height]="l.height"
+                [style.width.rem]="l.width / ROOT_PX"
+                [style.height.rem]="l.height / ROOT_PX"
+                [attr.viewBox]="'0 0 ' + l.width + ' ' + l.height"
                 aria-hidden="true"
               >
                 @if (l.boundary; as b) {
@@ -298,8 +299,8 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   (click)="pick(node)"
                   (keydown.enter)="pick(node)"
                   (keydown.space)="$event.preventDefault(); pick(node)"
-                  [style.left.px]="node.x"
-                  [style.top.px]="node.y"
+                  [style.left.rem]="node.x / ROOT_PX"
+                  [style.top.rem]="node.y / ROOT_PX"
                   (mouseenter)="hovered.set(node.id)"
                   (mouseleave)="hovered.set(null)"
                 >
@@ -364,8 +365,13 @@ export class WorkspaceArch {
     if (node.resource) this.picked.emit(node.resource)
   }
 
+  // The layout is worked out in pixels at the 15px root size and drawn in rem,
+  // so the diagram grows with the page on a big screen.
+  protected readonly ROOT_PX = 15
+
   private measure() {
-    this.containerW.set(this.wrapRef.nativeElement.getBoundingClientRect().width)
+    const zoom = parseFloat(getComputedStyle(document.documentElement).fontSize) / this.ROOT_PX
+    this.containerW.set(this.wrapRef.nativeElement.getBoundingClientRect().width / zoom)
   }
 
   protected readonly stacked = computed(() => this.containerW() < STACK_BELOW)

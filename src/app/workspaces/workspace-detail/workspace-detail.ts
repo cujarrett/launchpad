@@ -18,6 +18,7 @@ import { WorkspaceService } from "../../core/services/workspace.service"
 import { httpErrorMessage } from "../../core/http-error"
 import { RoleService } from "../../core/services/role.service"
 import {
+  GUEST_TTL_MS,
   Resource,
   ResourceKind,
   ResourceStatus,
@@ -35,10 +36,6 @@ import { TryApp } from "../try-app/try-app"
 import { TryWorkflow } from "../try-workflow/try-workflow"
 import { SseService } from "../../core/services/sse.service"
 import { environment } from "../../../environments/environment"
-
-// Must match guestTTL in launchpad-api's guest.go - used only to derive the workspace's
-// createdAt from its expiresAt for the provisioning-pipeline's stale-data bound check.
-const GUEST_TTL_MS = 10 * 60 * 1000
 
 const PLATFORM_KINDS: ResourceKind[] = [
   "Spa",
@@ -336,7 +333,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
       }
       .kind-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(10.67rem, 1fr));
         gap: 0.75rem;
         margin-bottom: 1.25rem;
       }
@@ -414,10 +411,10 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
       }
       /* The map is the page, so it gets the width of a laptop. */
       .page {
-        max-width: 1440px;
+        max-width: 96rem;
       }
       .sandbox-page {
-        max-width: 1180px;
+        max-width: 78.67rem;
         padding-block: 1.1rem 0.5rem;
       }
       .page-header {

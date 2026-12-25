@@ -39,7 +39,7 @@ import { Topology } from "./topology"
         flex: 1;
         min-height: 0;
         gap: 0.75rem;
-        max-width: 1600px;
+        max-width: 106.67rem;
         width: 100%;
         padding: 1.25rem 1.5rem 1rem;
       }

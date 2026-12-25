@@ -26,20 +26,16 @@ export function guestHost(name: string, kind: ResourceKind): string {
 }
 
 // What each demo card promises. Written as the outcome a guest sees, not the kind name.
-const DEMO_CARDS: Partial<
-  Record<ResourceKind, { title: string; desc: string; includes: string; action: string }>
-> = {
+const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; action: string }>> = {
   Api: {
     title: "App with real data",
     // Data stores use general names. Temporal is the one product a guest sees by name.
     desc: "A website, an API and real data stores.",
-    includes: "Website + API + SQL + NoSQL + Object storage + Cache",
     action: "Build the app",
   },
   WorkflowSpace: {
     title: "Durable workflow",
     desc: "An order that survives a server crash.",
-    includes: "API + Temporal + Crash test",
     action: "Build the workflow",
   },
 }
@@ -68,10 +64,6 @@ const DEMO_CARDS: Partial<
               <!-- prettier-ignore -->
               @for (part of techParts(demo[k]?.desc ?? ""); track $index) {@if (part.tech) {<b class="tech">{{ part.text }}</b>} @else {{{ part.text }}}}
             </span>
-            <span class="includes">{{ demo[k]?.includes }}</span>
-            <span class="address"
-              >Goes live at <b>{{ guestHost(guestName(), k) }}</b></span
-            >
             <span class="action">{{ demo[k]?.action }}</span>
           </button>
         }
@@ -87,7 +79,7 @@ const DEMO_CARDS: Partial<
   styles: [
     `
       .picker {
-        max-width: 940px;
+        max-width: 46rem;
         margin: 0 auto;
         padding: 1.5rem 0 1rem;
         text-align: center;
@@ -118,8 +110,8 @@ const DEMO_CARDS: Partial<
         position: relative;
         display: flex;
         flex-direction: column;
-        gap: 0.6rem;
-        padding: 2rem 1.5rem;
+        gap: 0.4rem;
+        padding: 1.4rem 1.1rem;
         border: 3px solid transparent;
         border-radius: 24px;
         background: var(--color-surface-alt) padding-box;
@@ -134,50 +126,35 @@ const DEMO_CARDS: Partial<
         outline-offset: 5px;
       }
       .disc {
-        width: 4.5rem;
-        height: 4.5rem;
+        width: 3.25rem;
+        height: 3.25rem;
         border-radius: 50%;
         display: grid;
         place-items: center;
         background: var(--tile);
         color: var(--tile-text);
-        font-size: 2.1rem;
+        font-size: 1.5rem;
       }
       .title {
-        margin-top: 0.5rem;
-        font-size: 1.6rem;
+        margin-top: 0.4rem;
+        font-size: 1.35rem;
         font-weight: 700;
         line-height: 1.2;
         letter-spacing: -0.02em;
       }
       .desc {
-        font-size: 1.05rem;
+        margin-bottom: 0.9rem;
+        font-size: 1rem;
         line-height: 1.4;
-      }
-      .address {
-        margin-bottom: 1.25rem;
-        font-size: 0.95rem;
-        color: var(--color-text-muted);
-      }
-      .address b {
-        display: block;
-        font-size: 1.05rem;
-        color: var(--color-text);
-        overflow-wrap: anywhere;
-      }
-      .includes {
-        font-size: 0.9rem;
-        line-height: 1.4;
-        color: var(--color-text-muted);
       }
       /* Lines up across both doors, however long the text above it is. */
       .action {
         margin-top: auto;
-        padding: 0.7rem 2rem;
+        padding: 0.45rem 1.4rem;
         border-radius: 999px;
         background: var(--color-accent);
         color: var(--color-on-accent);
-        font-size: 1.05rem;
+        font-size: 0.95rem;
         font-weight: 700;
       }
       .demo-door:hover .action {
@@ -186,6 +163,13 @@ const DEMO_CARDS: Partial<
       .actions {
         justify-content: center;
         margin-top: 1.5rem;
+      }
+      /* Cancel is the same pill as the two build buttons, without the fill. */
+      .actions button {
+        padding: 0.45rem 1.4rem;
+        border-radius: 999px;
+        font-size: 0.95rem;
+        font-weight: 700;
       }
       /* Stacked, with less in each, so both doors fit on one phone screen. */
       @media (max-width: 600px) {
@@ -215,9 +199,6 @@ const DEMO_CARDS: Partial<
           height: 2.5rem;
           font-size: 1.25rem;
         }
-        .includes {
-          display: none;
-        }
         .title {
           margin-top: 0;
           font-size: 1.3rem;
@@ -227,8 +208,7 @@ const DEMO_CARDS: Partial<
         }
         .action {
           margin-top: 0.4rem;
-          padding: 0.5rem 1.75rem;
-          font-size: 1rem;
+          padding: 0.45rem 1.4rem;
         }
         .actions {
           margin-top: 1rem;
@@ -239,7 +219,6 @@ const DEMO_CARDS: Partial<
 })
 export class GuestCreate {
   readonly allowCancel = input(true)
-  readonly guestName = input.required<string>()
   readonly picked = output<ResourceKind>()
   readonly cancelled = output<void>()
 
@@ -248,5 +227,4 @@ export class GuestCreate {
   protected readonly demo = DEMO_CARDS
   protected readonly types = RESOURCE_KIND_TYPES
   protected readonly techParts = techParts
-  protected readonly guestHost = guestHost
 }
