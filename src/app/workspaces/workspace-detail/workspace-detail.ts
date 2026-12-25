@@ -25,6 +25,7 @@ import {
   statusKey,
 } from "../../core/models/workspace.model"
 import { ResourceCard } from "../resource-card/resource-card"
+import { LaunchpadMark } from "../../core/launchpad-mark"
 import { CreateResource } from "../../create/create-resource"
 import { WorkspaceArch } from "../workspace-arch/workspace-arch"
 import { guestCommitPlan, guestHost } from "../guest-create/guest-create"
@@ -71,6 +72,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
   host: { "(document:keydown.escape)": "expandedResource.set(null)" },
   imports: [
     KindIcon,
+    LaunchpadMark,
     ResourceCard,
     CreateResource,
     WorkspaceArch,
@@ -90,8 +92,9 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
     >
       @if (isGuest() && isExpired()) {
         <div class="sandbox-ended">
-          <h2>That's your 10 minutes</h2>
-          <p>Launchpad cleans up everything you built.</p>
+          <app-launchpad-mark [animate]="true" />
+          <h2>This Launchpad demo has expired.</h2>
+          <p>Demos last 10 minutes, then Launchpad cleans them up.</p>
           <a class="sandbox-btn" routerLink="/" [state]="{ pickDemo: true }">Launch another demo</a>
         </div>
       } @else {
@@ -288,10 +291,12 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         justify-items: center;
         min-height: 60vh;
         text-align: center;
+        --mark-size: clamp(7rem, 20vw, 10rem);
       }
       .sandbox-ended h2 {
-        margin: 0;
-        font-size: clamp(1.8rem, 4vw, 2.6rem);
+        margin: 1.5rem 0 0;
+        font-size: clamp(1.8rem, 4vw, 2.75rem);
+        text-wrap: balance;
         letter-spacing: -0.02em;
       }
       .sandbox-ended p {
