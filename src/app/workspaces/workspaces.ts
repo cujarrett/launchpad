@@ -19,7 +19,7 @@ import { GuestCreate } from "./guest-create/guest-create"
 import { ResourceKind } from "../core/models/workspace.model"
 import { WorkspaceList } from "./workspace-list/workspace-list"
 
-const GUEST_MAX = 5
+const GUEST_MAX = 10
 
 const GUEST_WORDS_1 = [
   "atomic",
@@ -269,13 +269,25 @@ function pickGuestName(
         width: 14rem;
       }
 
-      /* Every sandbox slot fits on one row. */
+      /* Ten sandboxes make two rows of five, or five rows of two on a phone. */
       .card-grid {
         grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
         gap: 0.5rem;
       }
       .workspace-tile {
-        padding: 0.6rem 0.9rem;
+        padding: 0.45rem 0.9rem;
+      }
+      @media (max-width: 480px) {
+        .card-grid {
+          grid-template-columns: 1fr 1fr;
+        }
+        .workspace-tile {
+          padding-inline: 0.6rem;
+          font-size: 0.85rem;
+        }
+        .guest-tile {
+          gap: 0.35rem;
+        }
       }
 
       .guest-tile {
@@ -389,7 +401,7 @@ export class Workspaces implements OnInit, OnDestroy {
   protected readonly workspaces = signal<Workspace[]>([])
   protected readonly myWorkspaces = computed(() => this.workspaces().filter((w) => !w.isGuest))
   // Leaves room for the sandbox, which is what a visitor came for.
-  protected readonly visitorLimit = 5
+  protected readonly visitorLimit = 4
   protected readonly find = signal("")
   protected readonly guestWorkspaces = computed(() =>
     this.workspaces()

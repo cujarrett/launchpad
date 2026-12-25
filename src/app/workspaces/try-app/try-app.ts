@@ -15,7 +15,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from "@angular/co
   styleUrl: "../demo-stage.css",
 })
 export class TryApp {
-  // The guest's own website, such as demo2.mattjarrett.dev.
+  // The guest's own website, such as cosmic-taco.mattjarrett.dev.
   readonly appHost = input.required<string>()
 
   // Build click to live, such as 31s.

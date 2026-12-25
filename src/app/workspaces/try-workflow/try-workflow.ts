@@ -199,7 +199,7 @@ const MAX_POLL_MS = 2 * 60 * 1000
   ],
 })
 export class TryWorkflow {
-  // The Api's public host, such as demo2-api.mattjarrett.dev.
+  // The Api's public host, such as cosmic-taco-api.mattjarrett.dev.
   readonly host = input.required<string>()
   // Pod names start with this, so the panel can find the workers in the pod stream.
   readonly apiName = input.required<string>()
