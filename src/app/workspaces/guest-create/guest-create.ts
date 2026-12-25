@@ -20,6 +20,11 @@ export function guestCommitPlan(kind: ResourceKind): string[] {
   return ["Object storage", "SQL database", "NoSQL database", "Website", "API"]
 }
 
+// Where a demo answers. The workflow demo has no website, so its API is the address.
+export function guestHost(name: string, kind: ResourceKind): string {
+  return `${name}${kind === "WorkflowSpace" ? "-api" : ""}.mattjarrett.dev`
+}
+
 // What each demo card promises. Written as the outcome a guest sees, not the kind name.
 const DEMO_CARDS: Partial<
   Record<ResourceKind, { title: string; desc: string; includes: string; action: string }>
@@ -64,6 +69,9 @@ const DEMO_CARDS: Partial<
               @for (part of techParts(demo[k]?.desc ?? ""); track $index) {@if (part.tech) {<b class="tech">{{ part.text }}</b>} @else {{{ part.text }}}}
             </span>
             <span class="includes">{{ demo[k]?.includes }}</span>
+            <span class="address"
+              >Goes live at <b>{{ guestHost(guestName(), k) }}</b></span
+            >
             <span class="action">{{ demo[k]?.action }}</span>
           </button>
         }
@@ -81,7 +89,7 @@ const DEMO_CARDS: Partial<
       .picker {
         max-width: 940px;
         margin: 0 auto;
-        padding: 2.5rem 0 1.5rem;
+        padding: 1.5rem 0 1rem;
         text-align: center;
       }
       h3 {
@@ -111,7 +119,7 @@ const DEMO_CARDS: Partial<
         display: flex;
         flex-direction: column;
         gap: 0.6rem;
-        padding: 2.5rem 1.5rem;
+        padding: 2rem 1.5rem;
         border: 3px solid transparent;
         border-radius: 24px;
         background: var(--color-surface-alt) padding-box;
@@ -146,8 +154,18 @@ const DEMO_CARDS: Partial<
         font-size: 1.05rem;
         line-height: 1.4;
       }
-      .includes {
+      .address {
         margin-bottom: 1.25rem;
+        font-size: 0.95rem;
+        color: var(--color-text-muted);
+      }
+      .address b {
+        display: block;
+        font-size: 1.05rem;
+        color: var(--color-text);
+        overflow-wrap: anywhere;
+      }
+      .includes {
         font-size: 0.9rem;
         line-height: 1.4;
         color: var(--color-text-muted);
@@ -221,6 +239,7 @@ const DEMO_CARDS: Partial<
 })
 export class GuestCreate {
   readonly allowCancel = input(true)
+  readonly guestName = input.required<string>()
   readonly picked = output<ResourceKind>()
   readonly cancelled = output<void>()
 
@@ -229,4 +248,5 @@ export class GuestCreate {
   protected readonly demo = DEMO_CARDS
   protected readonly types = RESOURCE_KIND_TYPES
   protected readonly techParts = techParts
+  protected readonly guestHost = guestHost
 }

@@ -117,6 +117,7 @@ function pickGuestName(
     <div class="page" [class.narrow]="!roleService.isContributor() && !showPicker()">
       @if (showPicker()) {
         <app-guest-create
+          [guestName]="newGuestName()"
           (picked)="launchGuestWorkspace($event)"
           (cancelled)="pickingDemo.set(false)"
         />
@@ -130,7 +131,7 @@ function pickGuestName(
             <a class="how-btn" routerLink="/how-it-works">How it works</a>
           } @else {
             <div class="cta-actions">
-              <button class="sandbox-btn" (click)="pickingDemo.set(true)">Try the sandbox</button>
+              <button class="sandbox-btn" (click)="openPicker()">Try the sandbox</button>
               <a class="how-btn" routerLink="/how-it-works">How it works</a>
             </div>
             <p class="sandbox-tagline">Real infrastructure. Powered by Kubernetes and AWS.</p>
@@ -243,8 +244,7 @@ function pickGuestName(
         display: flex;
         flex-direction: column;
       }
-      /* The whole page, footer included, fits a 14 inch MacBook Pro without scrolling.
-         A visitor's page scrolls a little when the sandboxes fill up. */
+      /* The whole page, footer included, fits a 14 inch MacBook Pro without scrolling. */
       .page {
         display: flex;
         flex-direction: column;
@@ -255,6 +255,17 @@ function pickGuestName(
       /* Visitors get a 720px column, so each name sits close to its icons. */
       .page.narrow {
         max-width: calc(720px + 3rem);
+      }
+      /* Four sandboxes per row, so all ten take three rows. */
+      @media (min-width: 768px) {
+        .narrow .guest-tile {
+          gap: 0.35rem;
+          padding-inline: 0.6rem;
+          font-size: 0.85rem;
+        }
+        .narrow section .card-grid {
+          grid-template-columns: repeat(4, 1fr);
+        }
       }
       /* The owner's own workspaces come before visitors' sandboxes. */
       .last {
@@ -274,7 +285,7 @@ function pickGuestName(
         width: 14rem;
       }
 
-      /* Ten sandboxes make two rows of five for the owner, four rows for visitors,
+      /* Ten sandboxes make two rows of five for the owner,
          or five rows of two on a phone. */
       .card-grid {
         grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
@@ -319,7 +330,7 @@ function pickGuestName(
         letter-spacing: 0.08em;
         opacity: 0.55;
         font-weight: 600;
-        margin: 1rem 0 0.5rem;
+        margin: 0.75rem 0 0.4rem;
       }
       .guest-ttl {
         flex: none;
@@ -429,6 +440,8 @@ export class Workspaces implements OnInit, OnDestroy {
 
   // Guest workspace creation. The sandbox is made only once a demo is picked.
   protected readonly pickingDemo = signal(false)
+  // Picked when the demos open, so a visitor sees their address before they click.
+  protected readonly newGuestName = signal("")
   protected readonly showPicker = computed(
     () =>
       !this.roleService.isContributor() && this.pickingDemo() && this.guestCount() < this.guestMax,
@@ -465,7 +478,7 @@ export class Workspaces implements OnInit, OnDestroy {
     const guestError: unknown = history.state?.guestError
     if (typeof guestError === "string") this.createGuestError.set(guestError)
     // Set by the button on an ended sandbox, which leads straight to the demos.
-    if (history.state?.pickDemo) this.pickingDemo.set(true)
+    if (history.state?.pickDemo) this.openPicker()
 
     // Sandboxes started in other tabs or by other visitors show up without a reload.
     this.refreshInterval = setInterval(() => this.refresh(), 30_000)
@@ -549,10 +562,21 @@ export class Workspaces implements OnInit, OnDestroy {
     return { full: new Set(names), word1s, word2s }
   }
 
+  private freshGuestName(): string {
+    const { full, word1s, word2s } = this.activeGuestWords()
+    return pickGuestName(full, word1s, word2s)
+  }
+
+  protected openPicker() {
+    this.newGuestName.set(this.freshGuestName())
+    this.pickingDemo.set(true)
+  }
+
   // The sandbox page makes the create call, so it can show the rollout straight away.
   async launchGuestWorkspace(kind: ResourceKind) {
-    const { full, word1s, word2s } = this.activeGuestWords()
-    const name = pickGuestName(full, word1s, word2s)
+    // Someone else may have taken the name while the demos were open.
+    const taken = this.activeGuestWords().full.has(this.newGuestName())
+    const name = taken ? this.freshGuestName() : this.newGuestName()
     await this.router.navigate(["/workspaces", `guest-${name}`], {
       state: { newGuest: { name, kind } },
     })

@@ -64,9 +64,9 @@ import { BORDERS_PATH, LAND_PATH, MAP_HEIGHT, MAP_WIDTH, project } from "./us-ma
         display: block;
         margin-top: auto;
       }
-      /* 240px keeps the home page, map and footer on one 14 inch laptop screen. */
+      /* 200px keeps the home page, map and footer on one 14 inch laptop screen. */
       .sandbox-map {
-        max-width: 240px;
+        max-width: 200px;
         margin: 0 auto 0.5rem;
       }
       .map-btn {

@@ -27,7 +27,7 @@ import {
 import { ResourceCard } from "../resource-card/resource-card"
 import { CreateResource } from "../../create/create-resource"
 import { WorkspaceArch } from "../workspace-arch/workspace-arch"
-import { guestCommitPlan } from "../guest-create/guest-create"
+import { guestCommitPlan, guestHost } from "../guest-create/guest-create"
 import { ProvisioningPipeline } from "../provisioning-pipeline/provisioning-pipeline"
 import { RolloutMap } from "../rollout-map/rollout-map"
 import { TryApp } from "../try-app/try-app"
@@ -101,7 +101,13 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               <a class="breadcrumb" routerLink="/">Workspaces</a>
               <span class="breadcrumb-sep">›</span>
             }
-            <h1>{{ name() }}</h1>
+            @if (isGuest()) {
+              <h1>
+                {{ guestAddress()[0] }}<span class="domain">.{{ guestAddress()[1] }}</span>
+              </h1>
+            } @else {
+              <h1>{{ name() }}</h1>
+            }
           </div>
           <div class="page-header-actions">
             @if (isGuest() && !pipelineActive() && resources().length) {
@@ -292,6 +298,10 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         margin: 0.75rem 0 2rem;
         font-size: 1.1rem;
         color: var(--color-text-muted);
+      }
+      .domain {
+        color: var(--color-text-muted);
+        font-weight: 400;
       }
       .files {
         margin-right: 0.5rem;
@@ -536,6 +546,15 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     // Waits for the readiness probe, so the workers are serving before the panel appears.
     if (!api || !this.readyToTry()) return null
     return { host: api.spec["host"] as string, apiName: api.name }
+  })
+
+  // The sandbox's public address, split so the visitor's own name stands out.
+  protected readonly guestAddress = computed(() => {
+    const workflow =
+      this.commitPlan().includes("Workflow space") ||
+      this.resources().some((r) => r.kind === "WorkflowSpace")
+    const host = guestHost(this.name().replace("guest-", ""), workflow ? "WorkflowSpace" : "Api")
+    return host.split(/\.(.*)/)
   })
 
   readonly platformKinds = PLATFORM_KINDS
