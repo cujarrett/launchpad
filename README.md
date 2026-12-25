@@ -30,7 +30,7 @@ The write path is GitHub. The read path is a Kubernetes watch over SSE. They nev
 
 ## Guest sandbox
 
-No login required. Click **Try a Sandbox**, pick a name, choose resources - an API, database, cache, object storage - and watch a real workload provision against the cluster in real time. Sandboxes expire after 10 minutes and clean themselves up.
+No login required. Click **Launch a demo**, pick a name, choose resources - an API, database, cache, object storage - and watch a real workload provision against the cluster in real time. Sandboxes expire after 10 minutes and clean themselves up.
 
 Each sandbox gets a dedicated namespace, its own service bindings, and (for AWS resources) scoped IAM roles via workload identity. It's the full platform, not a demo mode.
 

@@ -92,7 +92,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         <div class="sandbox-ended">
           <h2>That's your 10 minutes</h2>
           <p>Launchpad cleans up everything you built.</p>
-          <a class="sandbox-btn" routerLink="/" [state]="{ pickDemo: true }">Try another demo</a>
+          <a class="sandbox-btn" routerLink="/" [state]="{ pickDemo: true }">Launch another demo</a>
         </div>
       } @else {
         <div class="page-header">

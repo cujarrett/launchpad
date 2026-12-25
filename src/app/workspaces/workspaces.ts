@@ -131,7 +131,7 @@ function pickGuestName(
             <a class="how-btn" routerLink="/how-it-works">How it works</a>
           } @else {
             <div class="cta-actions">
-              <button class="sandbox-btn" (click)="openPicker()">Try the sandbox</button>
+              <button class="sandbox-btn" (click)="openPicker()">Launch a demo</button>
               <a class="how-btn" routerLink="/how-it-works">How it works</a>
             </div>
             <p class="sandbox-tagline">Real infrastructure. Powered by Kubernetes and AWS.</p>

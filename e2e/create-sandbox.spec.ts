@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test"
 
-// End-to-end smoke test for the guest sandbox flow: Try the Sandbox, pick the
+// End-to-end smoke test for the guest sandbox flow: Launch a demo, pick the
 // app demo, and confirm every resource card renders without a manual refresh.
 // Hits the real backend and creates a real, short-lived guest sandbox.
 // Needs either `npm run start:prod-api` running or launchpad-api port-forwarded
@@ -8,7 +8,7 @@ import { test, expect } from "@playwright/test"
 test("building the app demo renders every card without a refresh", async ({ page }) => {
   await page.goto("/")
 
-  await page.getByRole("button", { name: /Try the Sandbox/i }).click()
+  await page.getByRole("button", { name: /Launch a demo/i }).click()
 
   // The picker opens on the home page. Picking a demo creates the sandbox and starts the build.
   await expect(page.getByText(/what do you want to try/i)).toBeVisible()
