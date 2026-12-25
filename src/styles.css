@@ -285,7 +285,7 @@ button.danger:hover {
 }
 
 /* The way into a sandbox: a blue pill with a gradient border that keeps running.
-   mattjarrett.dev has the same button. */
+   mattjarrett.dev has the same button, and the two demo doors have the same border. */
 .sandbox-btn {
   position: relative;
   display: inline-flex;
@@ -300,7 +300,8 @@ button.danger:hover {
   font-weight: 700;
   line-height: 1.5;
 }
-.sandbox-btn::before {
+.sandbox-btn::before,
+.demo-door::before {
   content: "";
   position: absolute;
   inset: -3px;
@@ -326,7 +327,8 @@ button.danger:hover {
   background-clip: padding-box;
   text-decoration: none;
 }
-.sandbox-btn:hover::before {
+.sandbox-btn:hover::before,
+.demo-door:hover::before {
   inset: -5px;
   padding: 5px;
 }
@@ -339,7 +341,8 @@ button.danger:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sandbox-btn::before {
+  .sandbox-btn::before,
+  .demo-door::before {
     animation: none;
   }
 }

@@ -21,20 +21,23 @@ export function guestCommitPlan(kind: ResourceKind): string[] {
 }
 
 // What each demo card promises. Written as the outcome a guest sees, not the kind name.
-const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; includes: string }>> =
-  {
-    Api: {
-      title: "App with real data",
-      // Data stores use general names. Temporal is the one product a guest sees by name.
-      desc: "A website, an API and real data stores.",
-      includes: "Website + API + SQL + NoSQL + Object storage + Cache",
-    },
-    WorkflowSpace: {
-      title: "Durable workflow",
-      desc: "An order that survives a server crash.",
-      includes: "API + Temporal + Crash test",
-    },
-  }
+const DEMO_CARDS: Partial<
+  Record<ResourceKind, { title: string; desc: string; includes: string; action: string }>
+> = {
+  Api: {
+    title: "App with real data",
+    // Data stores use general names. Temporal is the one product a guest sees by name.
+    desc: "A website, an API and real data stores.",
+    includes: "Website + API + SQL + NoSQL + Object storage + Cache",
+    action: "Build the app",
+  },
+  WorkflowSpace: {
+    title: "Durable workflow",
+    desc: "An order that survives a server crash.",
+    includes: "API + Temporal + Crash test",
+    action: "Build the workflow",
+  },
+}
 
 @Component({
   selector: "app-guest-create",
@@ -45,18 +48,23 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
       <h3>What do you want to try?</h3>
       <p class="lede">Each demo builds real infrastructure in a minute or two.</p>
 
-      <div class="cards">
+      <!-- Two equal doors with "or" between them. Each one names what its click builds. -->
+      <div class="doors">
         @for (k of guestKinds; track k) {
-          <button class="card" type="button" (click)="picked.emit(k)">
+          @if (!$first) {
+            <span class="or">or</span>
+          }
+          <button class="demo-door" type="button" (click)="picked.emit(k)">
             <span class="disc" [class]="'type-' + types[k]"
               ><app-kind-icon class="kind-icon" [kind]="k"
             /></span>
-            <span class="card-title">{{ demo[k]?.title ?? labels[k] }}</span>
-            <span class="card-desc">
+            <span class="title">{{ demo[k]?.title ?? labels[k] }}</span>
+            <span class="desc">
               <!-- prettier-ignore -->
               @for (part of techParts(demo[k]?.desc ?? ""); track $index) {@if (part.tech) {<b class="tech">{{ part.text }}</b>} @else {{{ part.text }}}}
             </span>
-            <span class="card-includes">{{ demo[k]?.includes }}</span>
+            <span class="includes">{{ demo[k]?.includes }}</span>
+            <span class="action">{{ demo[k]?.action }}</span>
           </button>
         }
       </div>
@@ -71,116 +79,141 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; in
   styles: [
     `
       .picker {
-        max-width: 760px;
+        max-width: 940px;
         margin: 0 auto;
-        padding: 1.5rem 0;
+        padding: 2.5rem 0 1.5rem;
         text-align: center;
       }
       h3 {
         margin: 0;
-        font-size: 1.4rem;
+        font-size: clamp(1.4rem, 3.4vw, 2.15rem);
+        letter-spacing: -0.02em;
       }
       .lede {
-        margin: 0.4rem 0 1.5rem;
-        opacity: 0.7;
+        margin: 0.4rem 0 2rem;
+        font-size: 1.05rem;
+        color: var(--color-text-muted);
       }
-      .cards {
+      .doors {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 1rem;
-        text-align: left;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        gap: 1.25rem;
       }
-      .card {
+      .or {
+        align-self: center;
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: var(--color-text-muted);
+      }
+      /* The running border is in styles.css, shared with the sandbox button. */
+      .demo-door {
         position: relative;
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
-        padding: 1.25rem;
-        border-radius: 14px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        background: linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
-        color: inherit;
-        cursor: pointer;
-        transition:
-          transform 0.15s,
-          border-color 0.15s,
-          box-shadow 0.15s;
+        gap: 0.6rem;
+        padding: 2.5rem 1.5rem;
+        border: 3px solid transparent;
+        border-radius: 24px;
+        background: var(--color-surface-alt) padding-box;
+        color: var(--color-text);
+        font-weight: 400;
       }
-      .card:hover {
-        transform: translateY(-2px);
-        border-color: rgba(255, 255, 255, 0.25);
+      .demo-door:hover {
+        background: var(--color-lift) padding-box;
       }
-      .card:focus-visible {
-        outline: 2px solid var(--color-accent);
-        outline-offset: 2px;
+      .demo-door:focus-visible {
+        outline: 3px solid #fff;
+        outline-offset: 5px;
       }
       .disc {
-        width: 2.75rem;
-        height: 2.75rem;
+        width: 4.5rem;
+        height: 4.5rem;
         border-radius: 50%;
         display: grid;
         place-items: center;
         background: var(--tile);
         color: var(--tile-text);
-        font-size: 1.3rem;
+        font-size: 2.1rem;
       }
-      .card-title {
+      .title {
+        margin-top: 0.5rem;
+        font-size: 1.6rem;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      .desc {
+        font-size: 1.05rem;
+        line-height: 1.4;
+      }
+      .includes {
+        margin-bottom: 1.25rem;
+        font-size: 0.9rem;
+        line-height: 1.4;
+        color: var(--color-text-muted);
+      }
+      /* Lines up across both doors, however long the text above it is. */
+      .action {
+        margin-top: auto;
+        padding: 0.7rem 2rem;
+        border-radius: 999px;
+        background: var(--color-accent);
+        color: var(--color-on-accent);
         font-size: 1.05rem;
         font-weight: 700;
       }
-      .card-desc {
-        font-size: 0.85rem;
-        line-height: 1.4;
-        opacity: 0.8;
-      }
-      .card-includes {
-        margin-top: auto;
-        font-size: 0.75rem;
-        opacity: 0.55;
+      .demo-door:hover .action {
+        background: var(--color-accent-hover);
       }
       .actions {
-        display: flex;
         justify-content: center;
-        align-items: center;
-        gap: 0.75rem;
-        margin-top: 1rem;
+        margin-top: 1.5rem;
       }
+      /* Stacked, with less in each, so both doors fit on one phone screen. */
       @media (max-width: 600px) {
         .picker {
-          padding: 0.5rem 0 1rem;
-        }
-        h3 {
-          font-size: 1.2rem;
+          padding: 0 0 1rem;
         }
         .lede {
           margin-bottom: 1rem;
+          font-size: 0.95rem;
         }
-        /* Compact rows, so both demos fit on one phone screen. */
-        .cards {
-          grid-template-columns: 1fr;
-          gap: 0.6rem;
+        .doors {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0.4rem;
         }
-        .card {
-          display: grid;
-          grid-template-columns: auto 1fr;
-          align-items: center;
-          column-gap: 0.85rem;
-          row-gap: 0.15rem;
-          padding: 0.85rem;
-          text-align: left;
+        .or {
+          justify-self: center;
+          font-size: 1rem;
+          line-height: 1.2;
+        }
+        .demo-door {
+          gap: 0.3rem;
+          padding: 0.9rem 1rem;
+          border-radius: 18px;
         }
         .disc {
-          grid-row: span 2;
-          width: 2.25rem;
-          height: 2.25rem;
-          font-size: 1.1rem;
+          width: 2.5rem;
+          height: 2.5rem;
+          font-size: 1.25rem;
         }
-        .card-includes {
+        .includes {
           display: none;
         }
+        .title {
+          margin-top: 0;
+          font-size: 1.3rem;
+        }
+        .desc {
+          font-size: 0.95rem;
+        }
+        .action {
+          margin-top: 0.4rem;
+          padding: 0.5rem 1.75rem;
+          font-size: 1rem;
+        }
         .actions {
-          flex-direction: column;
-          align-items: stretch;
+          margin-top: 1rem;
         }
       }
     `,
