@@ -114,7 +114,7 @@ function pickGuestName(
   imports: [RouterLink, FormsModule, SandboxMap, GuestCreate, WorkspaceList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="page">
+    <div class="page" [class.narrow]="!roleService.isContributor() && !showPicker()">
       @if (showPicker()) {
         <app-guest-create
           (picked)="launchGuestWorkspace($event)"
@@ -243,13 +243,18 @@ function pickGuestName(
         display: flex;
         flex-direction: column;
       }
-      /* The whole page, footer included, fits a 14 inch MacBook Pro without scrolling. */
+      /* The whole page, footer included, fits a 14 inch MacBook Pro without scrolling.
+         A visitor's page scrolls a little when the sandboxes fill up. */
       .page {
         display: flex;
         flex-direction: column;
         width: 100%;
         max-width: 1080px;
         padding-block: 1rem 0.75rem;
+      }
+      /* Visitors get a 720px column, so each name sits close to its icons. */
+      .page.narrow {
+        max-width: calc(720px + 3rem);
       }
       /* The owner's own workspaces come before visitors' sandboxes. */
       .last {
@@ -269,7 +274,8 @@ function pickGuestName(
         width: 14rem;
       }
 
-      /* Ten sandboxes make two rows of five, or five rows of two on a phone. */
+      /* Ten sandboxes make two rows of five for the owner, four rows for visitors,
+         or five rows of two on a phone. */
       .card-grid {
         grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
         gap: 0.5rem;
