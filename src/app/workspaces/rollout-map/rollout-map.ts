@@ -220,11 +220,12 @@ const NARROW = {
   git: 14,
   argo: 14,
   station: 36,
-  start: 166,
-  stops: [182, 207, 232],
-  join: 266,
-  deploy: 302,
-  end: 334,
+  start: 172,
+  stops: [188, 215, 242],
+  join: 282,
+  // The website and API lines end at their last stop, inside the screen.
+  deploy: 326,
+  end: 326,
   live: 14,
 }
 

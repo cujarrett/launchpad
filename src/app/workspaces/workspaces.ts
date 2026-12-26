@@ -253,7 +253,7 @@ function pickGuestName(
         }
       }
     </div>
-    @if (!roleService.isContributor()) {
+    @if (!roleService.isContributor() && !showPicker()) {
       <app-sandbox-map />
     }
   `,
@@ -315,6 +315,9 @@ function pickGuestName(
         padding: 0.45rem 0.9rem;
       }
       @media (max-width: 480px) {
+        .page {
+          padding-top: 0.5rem;
+        }
         .card-grid {
           grid-template-columns: 1fr 1fr;
         }
@@ -468,7 +471,8 @@ export class Workspaces implements OnInit, OnDestroy {
   protected readonly workspaces = signal<Workspace[]>([])
   protected readonly myWorkspaces = computed(() => this.workspaces().filter((w) => !w.isGuest))
   // Leaves room for the sandbox, which is what a visitor came for.
-  protected readonly visitorLimit = 4
+  // A phone shows one row fewer, so the map fits on the first screen.
+  protected readonly visitorLimit = window.innerWidth < 768 ? 3 : 4
   protected readonly find = signal("")
   protected readonly guestWorkspaces = computed(() =>
     this.workspaces()

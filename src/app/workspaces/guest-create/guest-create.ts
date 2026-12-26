@@ -118,8 +118,15 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; ac
         color: var(--color-text);
         font-weight: 400;
       }
-      .demo-door:hover {
-        background: var(--color-lift) padding-box;
+      /* A phone keeps hover on whatever lands under the last tap.
+         Mouse only, so both doors look the same there. */
+      @media (hover: hover) {
+        .demo-door:hover {
+          background: var(--color-lift) padding-box;
+        }
+        .demo-door:hover .action {
+          background: var(--color-accent-hover);
+        }
       }
       .demo-door:focus-visible {
         outline: 3px solid #fff;
@@ -157,9 +164,6 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; ac
         font-size: 0.95rem;
         font-weight: 700;
       }
-      .demo-door:hover .action {
-        background: var(--color-accent-hover);
-      }
       .actions {
         justify-content: center;
         margin-top: 1.5rem;
@@ -174,7 +178,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; ac
       /* Stacked, with less in each, so both doors fit on one phone screen. */
       @media (max-width: 600px) {
         .picker {
-          padding: 0 0 1rem;
+          padding: 0 0 0.4rem;
         }
         .lede {
           margin-bottom: 1rem;

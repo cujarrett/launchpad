@@ -74,7 +74,7 @@ body {
 app-root {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 app-root > router-outlet + * {
@@ -329,10 +329,14 @@ button.danger:hover {
   background-clip: padding-box;
   text-decoration: none;
 }
-.sandbox-btn:hover::before,
-.demo-door:hover::before {
-  inset: -5px;
-  padding: 5px;
+/* A phone keeps hover on whatever lands under the last tap,
+   so the thicker border is for a mouse only. */
+@media (hover: hover) {
+  .sandbox-btn:hover::before,
+  .demo-door:hover::before {
+    inset: -5px;
+    padding: 5px;
+  }
 }
 @keyframes border-run {
   from {
