@@ -23,6 +23,7 @@ import { NodeState } from "../provisioning-pipeline/provisioning-pipeline"
 
 interface Part {
   label: string
+  // What would surprise a guest about this part, in full sentences.
   hint: string
   // Kinds as launchpad-api reports them.
   kinds: string[]
@@ -38,34 +39,34 @@ interface Part {
 
 const IDENTITY: Part = {
   label: "SPIFFE identity",
-  hint: "The app proves who it is with a signed ID, so no password is stored anywhere",
+  hint: "The app carries its own signed ID, like a passport. It needs no password to prove who it is.",
   kinds: ["ServiceAccount"],
   names: /^serviceaccount$/,
   instant: true,
 }
 const MESH: Part = {
   label: "Service mesh mTLS",
-  hint: "Traffic is encrypted and only named callers get in, with no network setup by the team",
+  hint: "Every call is encrypted and strangers are refused. The app has no code for any of it.",
   kinds: ["PeerAuthentication", "AuthorizationPolicy", "Sidecar"],
   names: /^(connection-(?!egress).*|sql-caller-authz|postgres-(peerauth|authz))$/,
   instant: true,
 }
 const URL: Part = {
   label: "Public URL",
-  hint: "A public HTTPS address with a certificate and a rate limit, with no ticket filed",
+  hint: "A real HTTPS address on the internet, in seconds. Nobody filed a ticket.",
   kinds: ["HTTPRoute"],
   names: /^(httproute|.*-middleware)$/,
   instant: true,
 }
 const DEPLOYMENT: Part = {
   label: "Deployment",
-  hint: "The containers, started and healthy",
+  hint: "Your code runs on a real Kubernetes cluster. If it crashes, it restarts itself.",
   kinds: ["Deployment"],
   names: /^(deployment|service)$/,
 }
 const awsAccess = (names: RegExp): Part => ({
   label: "AWS access",
-  hint: "A role for this store only, traded for the app's signed ID, so no AWS keys exist to leak",
+  hint: "The app can open this one store and nothing else in AWS. There is no key to steal.",
   kinds: ["AWS Role"],
   names,
   madeBy: "Api",
@@ -79,7 +80,7 @@ const PARTS: Partial<Record<string, Part[]>> = {
     MESH,
     {
       label: "PostgreSQL",
-      hint: "A database server and its volume, healthy, with no request to a database team",
+      hint: "Your own database server, shared with nobody. It takes about 20 seconds, with no database team.",
       kinds: ["Cluster", "AWS Instance"],
       names: /^(postgres-cluster|rds-instance)$/,
     },
@@ -87,7 +88,7 @@ const PARTS: Partial<Record<string, Part[]>> = {
   NoSql: [
     {
       label: "Table",
-      hint: "A DynamoDB table, made from one line in Git",
+      hint: "A real AWS database in about 13 seconds. Nobody opened the AWS console.",
       kinds: ["AWS Table"],
       names: /^table$/,
     },
@@ -96,7 +97,7 @@ const PARTS: Partial<Record<string, Part[]>> = {
   ObjectStorage: [
     {
       label: "Bucket",
-      hint: "An S3 bucket, made from one line in Git",
+      hint: "Storage with no size limit, in about 4 seconds. There is no disk to fill up.",
       kinds: ["AWS Bucket"],
       names: /^bucket$/,
     },
@@ -105,13 +106,13 @@ const PARTS: Partial<Record<string, Part[]>> = {
   WorkflowSpace: [
     {
       label: "Namespace",
-      hint: "Its own space in Temporal",
+      hint: "A server can crash halfway through an order here. The work picks up where it stopped.",
       kinds: ["TemporalNamespace"],
       names: /^temporal-namespace$/,
     },
     {
       label: "Entra role",
-      hint: "The permission an app needs to use it",
+      hint: "Only an app given this permission can run these workflows. Every other app is refused.",
       kinds: ["Entra AppRole"],
       names: /^temporal-role$/,
     },
@@ -123,7 +124,7 @@ const WORKFLOW_API: Part[] = [
   MESH,
   {
     label: "Entra app",
-    hint: "Its own sign-in identity, with no password",
+    hint: "Microsoft gives this app its own sign-in. It has no password, so there is none to steal.",
     kinds: ["Entra Application"],
     names: /^entra-(application|principal|federated-credential)$/,
     readyOnce: "Entra RoleAssignment",
@@ -132,13 +133,13 @@ const WORKFLOW_API: Part[] = [
 
 const BINDING: Part = {
   label: "Service binding",
-  hint: "Connection details and credentials arrive as files in a folder, so the app just reads them with no setup",
+  hint: "Every address and login is handed to the app. Nobody copies or pastes a secret.",
   kinds: [],
   names: /^(cache|binding-secret-.*)$/,
 }
 const TEMPORAL_ACCESS: Part = {
   label: "Temporal access",
-  hint: "Entra lets this app, and no other, use its Temporal namespace",
+  hint: "This app is let in and every other app is turned away. There is no shared password.",
   kinds: ["Entra RoleAssignment"],
   names: /^(entra-(role|grant|scope-grant)-.*|temporal-grant)$/,
   readyOnce: "Deployment",
@@ -152,8 +153,8 @@ export function waitingNames(message: string | undefined): string[] | null {
   return m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((n) => n.trim())
 }
 
-// Long enough to read one line.
-const FACT_MS = 4000
+// Long enough to read two short sentences.
+const FACT_MS = 6000
 // The first statuses arrive together, soon after the page opens.
 const SNAPSHOT_MS = 2000
 
@@ -289,13 +290,14 @@ const NARROW = {
               class="stop"
               [class.ready]="s.ready"
               [class.next]="s.next"
-              [class.told]="fact()[0]?.label === s.label"
+              [class.told]="!open() && told() === l.kind + '/' + s.label"
               [style.--i]="$index"
               text-anchor="middle"
             >
               <title>{{ s.hint }}</title>
               <circle class="ring" [attr.cx]="s.x" [attr.cy]="l.y" [attr.r]="s.joins ? 10 : 6" />
               <circle class="dot" [attr.cx]="s.x" [attr.cy]="l.y" [attr.r]="s.joins ? 10 : 6" />
+              <circle class="spot" [attr.cx]="s.x" [attr.cy]="l.y" [attr.r]="s.joins ? 16 : 12" />
               @if (!narrow()) {
                 <!-- Lines come up into the joining stop, so its label sits above. -->
                 <text [attr.x]="s.x" [attr.y]="l.y + (s.joins ? -18 : 23)">{{ s.label }}</text>
@@ -384,10 +386,11 @@ const NARROW = {
           </ol>
         </section>
       } @else {
-        <!-- Tracked by its label, so each new line fades in. -->
-        @for (f of fact(); track f.label) {
+        <!-- Tracked by its stop, so each new line fades in. -->
+        @for (f of fact(); track f.key) {
           <p class="fact">
-            <strong>{{ f.label }}:</strong> {{ f.hint }}.
+            <span class="key" aria-hidden="true"></span>
+            <strong>{{ f.line }}, {{ f.label }}:</strong> {{ f.hint }}
           </p>
         }
       }
@@ -401,6 +404,7 @@ const NARROW = {
         --busy: #fff;
         --track: #3b4354;
         --line: #6a4dff;
+        --spot: #19e0e6;
         display: block;
         text-align: center;
       }
@@ -498,8 +502,31 @@ const NARROW = {
         fill: #fff;
         font-weight: 700;
       }
-      .stop.told .dot {
-        stroke: #fff;
+      /* The ring on the map and the ring beside the words are the same mark. */
+      .spot {
+        fill: none;
+        stroke: var(--spot);
+        stroke-width: 4;
+        opacity: 0;
+        transform: scale(2.5);
+        transform-box: fill-box;
+        transform-origin: center;
+        transition:
+          opacity 0.3s,
+          transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      .told .spot {
+        opacity: 1;
+        transform: none;
+      }
+      .key {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        margin-right: 0.4rem;
+        border: 0.2em solid var(--spot);
+        border-radius: 50%;
+        vertical-align: -0.12em;
       }
       .dot {
         fill: var(--color-bg);
@@ -725,6 +752,7 @@ const NARROW = {
         }
         .fill,
         .stop,
+        .spot,
         .fact,
         .stop.next .ring,
         .station .ring,
@@ -808,16 +836,27 @@ export class RolloutMap {
     const state = this.stages()[i]?.state
     return state === "done" ? "ready" : state === "active" ? "run" : "idle"
   }
-  // Explains one stop at a time. A stop that just turned green goes first,
-  // then it goes round every stop the rollout has reached.
-  private readonly turn = signal(0)
-  private readonly justReady = signal<string | null>(null)
-  protected readonly fact = computed(() => {
-    const reached = this.lines().flatMap((l) => l.stops.filter((s) => s.ready || s.next))
-    const facts = reached.filter((s, i) => reached.findIndex((o) => o.label === s.label) === i)
-    const fresh = facts.find((s) => s.label === this.justReady())
-    return fresh ? [fresh] : facts.length ? [facts[this.turn() % facts.length]] : []
-  })
+  private readonly keyed = computed(() =>
+    this.lines().flatMap((l) =>
+      l.stops.map((s) => ({ ...s, key: `${l.kind}/${s.label}`, line: l.label })),
+    ),
+  )
+  // The stop explained under the map. Only the timer changes it, so each one gets its full time.
+  protected readonly told = signal<string | null>(null)
+  protected readonly fact = computed(() => this.keyed().filter((s) => s.key === this.told()))
+  private readonly shown: string[] = []
+  private nextFact() {
+    const reached = this.keyed().filter((s) => s.ready || s.next)
+    if (!reached.length) return
+    // The newest green stop goes first, then the other new ones, then the one shown longest ago.
+    // Several lines share a label, and one telling covers them all.
+    const age = (key: string) => this.shown.lastIndexOf(key.split("/")[1])
+    const oldest = reached.reduce((a, b) => (age(b.key) < age(a.key) ? b : a)).key
+    const green = Object.keys(this.readyTimes()).reverse()
+    const key = green.find((k) => age(k) < 0) ?? oldest
+    this.shown.push(key.split("/")[1])
+    this.told.set(key)
+  }
 
   // The box whose steps are listed under the map.
   protected readonly open = signal<string | null>(null)
@@ -849,11 +888,12 @@ export class RolloutMap {
   constructor() {
     // A page opened mid-build gets every earlier step at once, so those show no time.
     const opened = Date.now()
-    const nextFact = () => {
-      this.justReady.set(null)
-      this.turn.update((n) => n + 1)
-    }
-    let timer = setInterval(nextFact, FACT_MS)
+    let timer: ReturnType<typeof setInterval> | undefined
+    effect(() => {
+      if (timer || !this.keyed().some((s) => s.ready || s.next)) return
+      untracked(() => this.nextFact())
+      timer = setInterval(() => this.nextFact(), FACT_MS)
+    })
     effect(() => {
       const done = this.lines().flatMap((l) =>
         l.stops.filter((s) => s.ready).map((s) => `${l.kind}/${s.label}`),
@@ -864,11 +904,6 @@ export class RolloutMap {
         const fresh = done.filter((k) => this.readyTimes()[k] === undefined)
         if (!fresh.length) return
         this.readyTimes.update((t) => ({ ...t, ...Object.fromEntries(fresh.map((k) => [k, at])) }))
-        // A stop that turns green while the guest watches gets its full time under the map.
-        if (early) return
-        this.justReady.set(fresh[fresh.length - 1].split("/")[1])
-        clearInterval(timer)
-        timer = setInterval(nextFact, FACT_MS)
       })
     })
     inject(DestroyRef).onDestroy(() => clearInterval(timer))

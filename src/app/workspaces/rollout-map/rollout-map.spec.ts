@@ -1,5 +1,5 @@
 import { TestBed } from "@angular/core/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Resource, ResourceStatus, statusKey } from "../../core/models/workspace.model"
 import { RolloutMap, waitingNames } from "./rollout-map"
 
@@ -56,7 +56,37 @@ describe("RolloutMap", () => {
     const el = mount({ resources: [resource("Api", "api")], statusMap: api })
     expect(ready(el)).toEqual(["SPIFFE identity", "Service mesh mTLS", "Public URL"])
     expect(el.querySelector(".stop.next text")?.textContent).toBe("Deployment")
-    expect(el.querySelector(".fact strong")?.textContent).toBe("SPIFFE identity:")
+    expect(el.querySelector(".fact strong")?.textContent).toBe("API, SPIFFE identity:")
+  })
+
+  it("keeps each fact up for its full time while stops turn green around it", () => {
+    vi.useFakeTimers()
+    try {
+      const f = TestBed.createComponent(RolloutMap)
+      const told = () => f.nativeElement.querySelector(".fact strong")?.textContent
+      const show = (composed: string[]) => {
+        f.componentRef.setInput("statusMap", status("Api", "api", { composed }))
+        f.detectChanges()
+      }
+      f.componentRef.setInput("resources", [resource("Api", "api")])
+      show(["ServiceAccount"])
+      expect(told()).toBe("API, SPIFFE identity:")
+      vi.advanceTimersByTime(3000)
+      show(["ServiceAccount", "Sidecar"])
+      show(["ServiceAccount", "Sidecar", "HTTPRoute"])
+      vi.advanceTimersByTime(2900)
+      f.detectChanges()
+      expect(told()).toBe("API, SPIFFE identity:")
+      vi.advanceTimersByTime(200)
+      f.detectChanges()
+      expect(told()).toBe("API, Public URL:")
+      // One dot on the map is ringed, and it is the one in the text.
+      const ringed = [...f.nativeElement.querySelectorAll(".stop.told text")]
+      expect(ringed.map((t) => t.textContent)).toEqual(["Public URL"])
+      f.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // Read from a live sandbox. Crossplane sends no message until the deployment exists.
