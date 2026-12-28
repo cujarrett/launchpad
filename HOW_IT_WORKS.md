@@ -182,7 +182,7 @@ One resource card.
 What a guest can change once their app is live.
 
 - `guest-tune.ts` sets the number of copies, up to 3, and adds or removes each data store.
-- An app launches without a SQL database. Adding it the first time creates one.
+- Removing a database or bucket only disconnects it, so its data is still there when it is added back.
 - `api-change.ts` reads the rollout from the live pods and picks the next thing to suggest, up to three.
 - Opening the app also opens the API's settings, so they are waiting when the guest comes back.
 - A removed store in `demo-spa` links back to the same Launchpad tab with `#change`, which opens those settings.

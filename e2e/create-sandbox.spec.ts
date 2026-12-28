@@ -20,7 +20,7 @@ test("building the app demo renders every card without a refresh", async ({ page
   // page never renders them, leaving "No resources yet" until a hard refresh.
   // The map draws idle stations from the plan, so only a station that has started
   // building proves the page received that resource.
-  for (const name of ["Website", "API", "NoSQL database", "Object storage"]) {
+  for (const name of ["Website", "API", "SQL database", "NoSQL database", "Object storage"]) {
     await expect(
       page.locator(".station:not(.idle) .name").getByText(name, { exact: true }),
     ).toBeVisible({ timeout: 30_000 })

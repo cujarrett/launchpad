@@ -549,11 +549,10 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     return !this.settled() && this.rolloutRunning()
   })
 
-  // A settled sandbox skips waiting on this page's own health checks after a refresh.
+  // The app can answer a moment before its last resource reports ready.
+  // Waiting for both means the page never says live beside an unfinished rollout.
   private readonly readyToTry = computed(
-    () =>
-      this.allPreviewsReady() ||
-      (!this.pipelineActive() && (!this.isGuest() || this.guestMetaTried())),
+    () => !this.pipelineActive() && (!this.isGuest() || this.guestMetaTried()),
   )
 
   // The payoff of a sandbox. Shown once the readiness probe passes.

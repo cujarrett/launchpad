@@ -17,7 +17,7 @@ export const GUEST_KINDS: ResourceKind[] = ["Api", "WorkflowSpace"]
 // The steps the rollout shows while a demo's commit is in flight.
 export function guestCommitPlan(kind: ResourceKind): string[] {
   if (kind === "WorkflowSpace") return ["Workflow space", "API"]
-  return ["Object storage", "NoSQL database", "Website", "API"]
+  return ["Object storage", "SQL database", "NoSQL database", "Website", "API"]
 }
 
 // Where a demo answers. The workflow demo has no website, so its API is the address.
