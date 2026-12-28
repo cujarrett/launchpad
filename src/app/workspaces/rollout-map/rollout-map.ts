@@ -300,7 +300,7 @@ const NARROW = {
               <circle class="spot" [attr.cx]="s.x" [attr.cy]="l.y" [attr.r]="s.joins ? 16 : 12" />
               @if (!narrow()) {
                 <!-- Lines come up into the joining stop, so its label sits above. -->
-                <text [attr.x]="s.x" [attr.y]="l.y + (s.joins ? -18 : 23)">{{ s.label }}</text>
+                <text [attr.x]="s.x" [attr.y]="l.y + (s.joins ? -26 : 28)">{{ s.label }}</text>
               }
             </g>
           }
