@@ -1,4 +1,7 @@
 import {
+  ElementRef,
+  Injector,
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -11,6 +14,7 @@ import {
   viewChild,
 } from "@angular/core"
 import { HttpErrorResponse } from "@angular/common/http"
+import { toSignal } from "@angular/core/rxjs-interop"
 import { ActivatedRoute, Router, RouterLink } from "@angular/router"
 import { firstValueFrom, Subscription } from "rxjs"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
@@ -30,9 +34,17 @@ import { LaunchpadMark } from "../../core/launchpad-mark"
 import { CreateResource } from "../../create/create-resource"
 import { WorkspaceArch } from "../workspace-arch/workspace-arch"
 import { guestCommitPlan, guestHost } from "../guest-create/guest-create"
+import {
+  ApiChange,
+  ApiSettings,
+  apiSettings,
+  changeTitle,
+  nextIdea,
+  rolloutOf,
+} from "../guest-tune/api-change"
 import { ProvisioningPipeline } from "../provisioning-pipeline/provisioning-pipeline"
 import { RolloutMap } from "../rollout-map/rollout-map"
-import { TryApp } from "../try-app/try-app"
+import { APP_TAB, News, TryApp } from "../try-app/try-app"
 import { TryWorkflow } from "../try-workflow/try-workflow"
 import { SseService } from "../../core/services/sse.service"
 import { environment } from "../../../environments/environment"
@@ -66,7 +78,11 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
 
 @Component({
   selector: "app-workspace-detail",
-  host: { "(document:keydown.escape)": "expandedResource.set(null)" },
+  host: {
+    "(document:keydown.escape)": "expandedResource.set(null)",
+    "(document:pointerdown)": "pressedOn = $event.target",
+    "(document:click)": "closeFromOutside()",
+  },
   imports: [
     KindIcon,
     LaunchpadMark,
@@ -187,6 +203,24 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         <!-- Ready: the live link and demo lead, above the map, so phones see them first.
            CSS order moves them without remounting. -->
         <div class="story">
+          <!-- The demo appears once the sandbox is ready, and is then the thing to do.
+               It comes first here too, so the keyboard reaches it before the map. -->
+          @if (isGuest() && liveApp(); as host) {
+            <app-try-app
+              [appHost]="host"
+              [elapsed]="pipeline()?.totalDuration() ?? null"
+              [news]="news()"
+              (opened)="suggestChange()"
+            />
+          }
+          @if (isGuest() && workflowDemo(); as demo) {
+            <app-try-workflow
+              [host]="demo.host"
+              [apiName]="demo.apiName"
+              [elapsed]="pipeline()?.totalDuration() ?? null"
+              [podStatusMap]="podStatusMap()"
+            />
+          }
           <!-- A sandbox builds with the map on top. Once live, the diagram takes its place
                under the headline. -->
           <div class="cards" [class.sandbox]="isGuest()" [class.after-map]="pipelineActive()">
@@ -204,10 +238,11 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   [statusMap]="statusMap()"
                   [workspace]="name()"
                   [open]="expandedResource()"
-                  (picked)="expandedResource.set($event)"
+                  (picked)="pick($event)"
                 />
                 <p class="map-hint">
-                  Pick a box to {{ roleService.isContributor() ? "change" : "see" }} its settings.
+                  Pick a box to
+                  {{ roleService.isContributor() || tunableApi() ? "change" : "see" }} its settings.
                 </p>
               }
               <!-- Each one draws only while its settings are open. All stay mounted, because
@@ -219,7 +254,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   [status]="statusMap()[statusKey(resource.kind, resource.name)] ?? null"
                   [expanded]="expandedResource() === resource.name"
                   [canEdit]="roleService.isContributor()"
-                  [canEditConnections]="isGuest() && resource.kind === 'Api'"
+                  [tunableApi]="tunableApi()"
                   (toggled)="
                     expandedResource.set(
                       expandedResource() === resource.name ? null : resource.name
@@ -227,6 +262,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   "
                   (deleted)="handleDelete($event)"
                   (saved)="onSaved(resource.name)"
+                  (tuned)="onTuned($event)"
                   (createKind)="startCreateForKind($event)"
                   (previewReady)="handlePreviewReady($event)"
                 />
@@ -250,18 +286,6 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               [podStatusMap]="podStatusMap()"
               [allPreviewsReady]="allPreviewsReady()"
               [commitPlan]="commitPlan()"
-            />
-          }
-          <!-- The demo appears once the sandbox is ready, and is then the thing to do. -->
-          @if (isGuest() && liveApp(); as host) {
-            <app-try-app [appHost]="host" [elapsed]="pipeline()?.totalDuration() ?? null" />
-          }
-          @if (isGuest() && workflowDemo(); as demo) {
-            <app-try-workflow
-              [host]="demo.host"
-              [apiName]="demo.apiName"
-              [elapsed]="pipeline()?.totalDuration() ?? null"
-              [podStatusMap]="podStatusMap()"
             />
           }
           @if (isGuest() && (resources().length > 0 || commitPlan().length > 0)) {
@@ -316,6 +340,13 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         color: var(--color-text-muted);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
+      }
+      /* A finger needs more height than the words take. */
+      @media (max-width: 480px) {
+        .files {
+          margin-block: -0.9rem;
+          padding-block: 0.9rem;
+        }
       }
       .countdown.expiring {
         color: #fcd34d;
@@ -430,6 +461,8 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
   ],
 })
 export class WorkspaceDetail implements OnInit, OnDestroy {
+  private readonly injector = inject(Injector)
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
   private readonly route = inject(ActivatedRoute)
   protected readonly pipeline = viewChild(ProvisioningPipeline)
   private readonly router = inject(Router)
@@ -496,17 +529,13 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     return !this.allPreviewsReady()
   })
 
-  // Resources that have finished one rollout. A later blip, such as a demo worker
-  // restarting after an unplug, is not a new rollout. Adding a resource is.
-  private readonly settled = signal<Set<string>>(new Set())
+  // True once the sandbox has finished its first rollout. Later changes, such as a new
+  // database or a worker restarting, show on the live page.
+  private readonly settled = signal(false)
   private readonly recordSettled = effect(() => {
-    const resources = this.resources()
-    if (resources.length === 0) return
+    if (this.resources().length === 0) return
     // A sandbox that finished before this page loaded starts settled, so a refresh doesn't replay the rollout.
-    const finishedEarlier = !!this.guestDoneAt() && untracked(() => this.settled().size === 0)
-    if (finishedEarlier || !this.rolloutRunning()) {
-      untracked(() => this.settled.set(new Set(resources.map((r) => statusKey(r.kind, r.name)))))
-    }
+    if (this.guestDoneAt() || !this.rolloutRunning()) this.settled.set(true)
   })
 
   // Only a sandbox plays its rollout. Any other workspace keeps its map, and the
@@ -517,10 +546,7 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     // Until the first read of the sandbox's saved finish time, a refresh can't tell
     // a finished sandbox from one mid-rollout.
     if (!this.guestMetaTried()) return false
-    const settled = this.settled()
-    const allSettled =
-      settled.size > 0 && this.resources().every((r) => settled.has(statusKey(r.kind, r.name)))
-    return allSettled ? false : this.rolloutRunning()
+    return !this.settled() && this.rolloutRunning()
   })
 
   // A settled sandbox skips waiting on this page's own health checks after a refresh.
@@ -538,6 +564,55 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     const host = (kind: string) =>
       resources.find((r) => r.kind === kind)?.spec["host"] as string | undefined
     return host("Spa") ?? host("Api") ?? null
+  })
+
+  // The API a guest can change once their app is live. The workflow demo's API stays as built.
+  protected readonly tunableApi = computed(() => {
+    if (!this.isGuest() || this.pipelineActive() || !this.liveApp()) return null
+    return this.resources().find((r) => r.kind === "Api") ?? null
+  })
+  private readonly apiPods = computed(() => {
+    const api = this.tunableApi()
+    return Object.values(this.podStatusMap()).filter(
+      (p): p is ResourceStatus => !!api && !!p && p.name.startsWith(`${api.name}-`),
+    )
+  })
+  private readonly change = signal<(ApiChange & { at: number }) | null>(null)
+  protected readonly changeSeconds = signal<number | null>(null)
+  // demo-spa links here as #change, for a guest who wants to add a store.
+  private readonly fragment = toSignal(this.route.fragment)
+  private readonly openFromLink = effect(() => {
+    const api = this.tunableApi()
+    if (!api || this.fragment() !== "change") return
+    untracked(() => this.openSettings(api))
+    // Cleared, so the same link works again.
+    void this.router.navigate([], { replaceUrl: true })
+  })
+
+  protected readonly rollout = computed(() => {
+    const change = this.change()
+    if (!change) return null
+    // Once finished it stays finished, so a later blip is not a new rollout.
+    if (this.changeSeconds() !== null) {
+      return { ready: change.to.replicas, want: change.to.replicas, done: true }
+    }
+    return rolloutOf(change, this.apiPods())
+  })
+  private readonly stopClock = effect(() => {
+    const change = this.change()
+    if (!change || !this.rollout()?.done || untracked(this.changeSeconds) !== null) return
+    this.changeSeconds.set(Math.max(1, Math.round((Date.now() - change.at) / 1000)))
+  })
+
+  protected readonly news = computed<News | null>(() => {
+    const change = this.change()
+    const rollout = this.rollout()
+    if (!change || !rollout) return null
+    const { from, to } = change
+    const title = changeTitle(from, to, this.changeSeconds())
+    if (rollout.done) return { title, text: "Go and see the change.", done: true }
+    const copies = `${rollout.ready} of ${rollout.want} ${rollout.want === 1 ? "copy" : "copies"} ready.`
+    return { title, text: `${copies} Your app stays up.`, done: false }
   })
 
   // A WorkflowSpace sandbox's Api runs the demo.
@@ -597,6 +672,8 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
 
   async ngOnInit() {
     const workspaceName = this.route.snapshot.paramMap.get("name") ?? ""
+    // demo-spa's links aim at this name, so they come back to this tab.
+    window.name = "launchpad"
     this.name.set(workspaceName)
 
     // Set by the home page's demo picker. This page makes the create call.
@@ -629,25 +706,29 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     }
 
     // Start SSE independently - don't block on resource loading.
-    this.sseSub = this.sseService.watchStatus(`${environment.apiUrl}/status/watch`).subscribe({
-      next: (s) => {
-        if (s.workspace !== workspaceName) return
-        if (s.kind === "Pod") {
-          this.podStatusMap.update((m) => {
-            const { [s.name]: _gone, ...rest } = m
-            return s.deleted ? rest : { ...m, [s.name]: s }
-          })
-          return
-        }
-        const key = statusKey(s.kind, s.name)
-        if (s.ready) this.seenReady.add(key)
-        // Suppress ERROR until the resource has been seen ready at least once -
-        // avoids the jarring ERROR flash on initial SSE connect during Crossplane sync.
-        const status = !s.synced && !this.seenReady.has(key) ? { ...s, synced: true } : s
-        this.statusMap.update((m) => ({ ...m, [key]: status }))
-      },
-      error: (e) => console.error("[WorkspaceDetail] SSE error", e),
-    })
+    // A pod that stopped while the page was offline is never mentioned again, so its list starts over.
+    const forgetPods = () => this.podStatusMap.set({})
+    this.sseSub = this.sseService
+      .watchStatus(`${environment.apiUrl}/status/watch`, forgetPods)
+      .subscribe({
+        next: (s) => {
+          if (s.workspace !== workspaceName) return
+          if (s.kind === "Pod") {
+            this.podStatusMap.update((m) => {
+              const { [s.name]: _gone, ...rest } = m
+              return s.deleted ? rest : { ...m, [s.name]: s }
+            })
+            return
+          }
+          const key = statusKey(s.kind, s.name)
+          if (s.ready) this.seenReady.add(key)
+          // Suppress ERROR until the resource has been seen ready at least once -
+          // avoids the jarring ERROR flash on initial SSE connect during Crossplane sync.
+          const status = !s.synced && !this.seenReady.has(key) ? { ...s, synced: true } : s
+          this.statusMap.update((m) => ({ ...m, [key]: status }))
+        },
+        error: (e) => console.error("[WorkspaceDetail] SSE error", e),
+      })
 
     // A new sandbox loads its resources once its create call returns.
     if (newGuest) return
@@ -752,6 +833,55 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     this.saved.set(name)
     setTimeout(() => this.saved.set(""), 8000)
     await this.loadResources()
+  }
+
+  // Where the press began decides, so dragging out of a text field keeps the panel open.
+  // A map box or the app link opens a panel itself.
+  protected pressedOn: EventTarget | null = null
+  protected closeFromOutside() {
+    const keep = "app-resource-card, .arch-node[role=button], app-try-app a"
+    if (this.pressedOn instanceof Element && !this.pressedOn.closest(keep)) {
+      this.expandedResource.set(null)
+    }
+    this.pressedOn = null
+  }
+
+  protected openSettings(resource: Resource) {
+    this.expandedResource.set(resource.name)
+    // The next Tab lands inside the panel.
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>(".resource-card")?.focus(),
+      { injector: this.injector },
+    )
+  }
+
+  // The app opens in its own tab. When the guest comes back, the settings are open
+  // with something to try.
+  protected suggestChange() {
+    const api = this.tunableApi()
+    if (api && this.rollout()?.done !== false && nextIdea(apiSettings(api.spec)))
+      this.openSettings(api)
+  }
+
+  // A guest can't change the website, so its box opens the app.
+  protected pick(name: string) {
+    const resource = this.resources().find((r) => r.name === name)
+    if (!resource) return
+    if (resource.kind === "Spa" && this.tunableApi() && !this.roleService.isContributor()) {
+      window.open(`https://${this.liveApp()}`, APP_TAB)
+      this.suggestChange()
+    } else this.openSettings(resource)
+  }
+
+  async onTuned({ from, to }: { from: ApiSettings; to: ApiSettings }) {
+    this.expandedResource.set(null)
+    this.changeSeconds.set(null)
+    this.change.set({ from, to, oldPods: this.apiPods().map((p) => p.name), at: Date.now() })
+    // On a phone the news is above the map, so the page moves up to it.
+    const news = this.host.nativeElement.querySelector<HTMLElement>("app-try-app .stage")
+    news?.focus({ preventScroll: true })
+    news?.scrollIntoView({ block: "nearest" })
+    await this.loadResources().catch(() => {})
   }
 
   async handleDelete(name: string) {

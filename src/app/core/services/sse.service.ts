@@ -10,10 +10,11 @@ export class SseService {
   private readonly msal = inject(MsalService)
   private readonly http = inject(HttpClient)
 
-  watchStatus(url: string): Observable<ResourceStatus> {
+  // Each connection starts with every current status. onOpen runs just before them.
+  watchStatus(url: string, onOpen?: () => void): Observable<ResourceStatus> {
     return this.acquireTicket(url).pipe(
       switchMap((ticket) =>
-        this.openEventSource(ticket ? `${url}?ticket=${encodeURIComponent(ticket)}` : url),
+        this.openEventSource(ticket ? `${url}?ticket=${encodeURIComponent(ticket)}` : url, onOpen),
       ),
       retry({ delay: () => timer(5000) }),
     )
@@ -35,9 +36,10 @@ export class SseService {
     )
   }
 
-  private openEventSource(url: string): Observable<ResourceStatus> {
+  private openEventSource(url: string, onOpen?: () => void): Observable<ResourceStatus> {
     return new Observable<ResourceStatus>((observer) => {
       const source = new EventSource(url)
+      source.onopen = () => onOpen?.()
 
       source.onmessage = (event) => {
         try {

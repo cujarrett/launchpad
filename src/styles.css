@@ -97,6 +97,9 @@ h1 {
 }
 
 @media (max-width: 480px) {
+  header button {
+    min-height: 3rem;
+  }
   h1 {
     font-size: 1.25rem;
   }
@@ -520,6 +523,7 @@ form {
   overflow-y: auto;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   animation: panel-in 0.25s ease-out;
+  outline: none;
 }
 /* The header holds the close button, so it stays put while the form scrolls. */
 .resource-card-row {
@@ -536,13 +540,16 @@ form {
 /* The close button keeps the corner, however long the name is. */
 .resource-card .expand-icon {
   position: absolute;
-  top: 0.9rem;
-  right: 0.75rem;
-  padding: 0.5rem;
+  top: 0.25rem;
+  right: 0.25rem;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
   border: 0;
   background: none;
-  font-size: 0.625rem;
-  color: var(--color-muted);
+  font-size: 1rem;
+  color: var(--color-text-muted);
 }
 .resource-card .expand-icon:hover {
   color: var(--color-text);
@@ -1167,6 +1174,11 @@ details.advanced-fields .form-fields {
 .arch-node--dim {
   opacity: 0.3;
 }
+.arch-node--off {
+  border-style: dashed;
+  background: transparent;
+  color: var(--color-text-muted);
+}
 
 .arch-node-top {
   display: flex;
@@ -1179,7 +1191,7 @@ details.advanced-fields .form-fields {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1;
   color: var(--color-text-muted);
   white-space: nowrap;
@@ -1227,10 +1239,8 @@ details.advanced-fields .form-fields {
 .arch-node-pill {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 0.5625rem;
+  font-size: 0.6875rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   padding: 0.125rem 0.4rem;
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.12);
@@ -1238,6 +1248,10 @@ details.advanced-fields .form-fields {
   white-space: nowrap;
 }
 
+.arch-node-pill--off {
+  background: var(--color-lift);
+  color: var(--color-text);
+}
 .arch-node-count + .arch-node-pill {
   margin-left: 0.3rem;
 }
@@ -1286,6 +1300,11 @@ details.advanced-fields .form-fields {
 
 .arch-particle {
   fill: var(--color-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .arch-particle {
+    display: none;
+  }
 }
 
 .arch-arrow-head--ok {

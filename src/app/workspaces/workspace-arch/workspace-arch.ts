@@ -21,6 +21,7 @@ import {
   statusKey,
 } from "../../core/models/workspace.model"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
+import { STORE_SWITCH } from "../guest-tune/api-change"
 
 // Fixed geometry - layout is computed from data, never measured from the DOM.
 // Fits a sandbox's longest name, such as quantum-cactus-api-cache.
@@ -284,12 +285,14 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                 @let status = nodeStatus(node);
                 @let ok = status !== null && status.synced && status.ready;
                 <!-- A cache has no status of its own, so only its API's box names trouble. -->
-                @let trouble = status !== null && !ok && node.id === node.resource;
+                @let off = isOff(node);
+                @let trouble = !off && status !== null && !ok && node.id === node.resource;
                 <div
                   class="arch-node"
                   [class]="node.type ? 'type-' + node.type : ''"
                   [class.arch-node--user]="node.isUser || node.isExternal"
-                  [class.arch-node--ok]="ok"
+                  [class.arch-node--ok]="ok && !off"
+                  [class.arch-node--off]="off"
                   [class.arch-node--warn]="trouble"
                   [class.arch-node--dim]="isNodeDimmed(node.id)"
                   [class.arch-node--many]="node.replicas"
@@ -301,7 +304,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   (keydown.space)="$event.preventDefault(); pick(node)"
                   [style.left.rem]="node.x / ROOT_PX"
                   [style.top.rem]="node.y / ROOT_PX"
-                  (mouseenter)="hovered.set(node.id)"
+                  (mouseenter)="isGuest() || hovered.set(node.id)"
                   (mouseleave)="hovered.set(null)"
                 >
                   <div class="arch-node-top">
@@ -318,7 +321,9 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                         >×{{ node.replicas }}</span
                       >
                     }
-                    @if (trouble) {
+                    @if (off) {
+                      <span class="arch-node-pill arch-node-pill--off">Removed</span>
+                    } @else if (trouble) {
                       <span class="arch-node-pill">{{
                         status?.synced ? "Starting" : "Can't update"
                       }}</span>
@@ -900,6 +905,15 @@ export class WorkspaceArch {
 
   protected edgeOk(edge: PlacedEdge): boolean {
     return this.idOk(edge.from) && this.idOk(edge.to)
+  }
+
+  // A sandbox is small, and a resting mouse would fade the box that just changed.
+  protected readonly isGuest = computed(() => this.workspace().startsWith("guest-"))
+
+  // A guest's store that no app connects to.
+  protected isOff(node: PlacedNode): boolean {
+    if (!this.isGuest() || !((node.iconKind ?? "") in STORE_SWITCH)) return false
+    return !this.layout()?.edges.some((e) => e.to === node.id)
   }
 
   protected isEdgeDimmed(edge: PlacedEdge): boolean {

@@ -17,7 +17,7 @@ export const GUEST_KINDS: ResourceKind[] = ["Api", "WorkflowSpace"]
 // The steps the rollout shows while a demo's commit is in flight.
 export function guestCommitPlan(kind: ResourceKind): string[] {
   if (kind === "WorkflowSpace") return ["Workflow space", "API"]
-  return ["Object storage", "SQL database", "NoSQL database", "Website", "API"]
+  return ["Object storage", "NoSQL database", "Website", "API"]
 }
 
 // Where a demo answers. The workflow demo has no website, so its API is the address.
@@ -47,7 +47,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; ac
   template: `
     <div class="picker">
       <h3>What do you want to try?</h3>
-      <p class="lede">Each demo builds real infrastructure in a minute or two.</p>
+      <p class="lede">Watch it build for real. It is yours for 10 minutes.</p>
 
       <!-- Two equal doors with "or" between them. Each one names what its click builds. -->
       <div class="doors">
@@ -170,6 +170,7 @@ const DEMO_CARDS: Partial<Record<ResourceKind, { title: string; desc: string; ac
       }
       /* Cancel is the same pill as the two build buttons, without the fill. */
       .actions button {
+        min-height: 3rem;
         padding: 0.45rem 1.4rem;
         border-radius: 999px;
         font-size: 0.95rem;

@@ -1,6 +1,7 @@
 import { inject, Injectable } from "@angular/core"
 import { HttpClient } from "@angular/common/http"
 import { Observable } from "rxjs"
+import { ApiSettings } from "../../workspaces/guest-tune/api-change"
 import { environment } from "../../../environments/environment"
 import { Resource, Workspace } from "../models/workspace.model"
 
@@ -78,14 +79,10 @@ export class WorkspaceService {
       .subscribe({ error: () => {} })
   }
 
-  patchGuestResourceRefs(
-    workspace: string,
-    resource: string,
-    refs: { withSql: boolean; withCache: boolean },
-  ): Observable<void> {
+  patchGuestApi(workspace: string, resource: string, settings: ApiSettings): Observable<void> {
     return this.http.patch<void>(
       `${environment.apiUrl}/guest/workspaces/${workspace}/resources/${resource}`,
-      refs,
+      settings,
     )
   }
 }

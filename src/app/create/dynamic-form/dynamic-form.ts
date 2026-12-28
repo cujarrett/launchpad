@@ -56,9 +56,7 @@ const EDIT_ONLY = new Set(["configFrom", "callsClusterApi", "slo"])
           <div class="connections-section">
             <div class="connections-header">
               <span class="connections-label">Connections</span>
-              @if (
-                availableConnectionFields().length > 0 && (!readonly() || connectionsEditable())
-              ) {
+              @if (availableConnectionFields().length > 0 && !readonly()) {
                 <div class="connection-add-row">
                   <button
                     type="button"
@@ -491,8 +489,6 @@ export class DynamicForm implements OnInit {
   readonly mode = input<"create" | "edit">("create")
   /** When true, the form is view-only: save button is hidden and the form cannot be submitted. */
   readonly readonly = input<boolean>(false)
-  /** When true, the connections section remains editable even in readonly mode (guest sandbox). */
-  readonly connectionsEditable = input<boolean>(false)
   /** The resource's settings from Git, used to pre-populate in edit mode. */
   readonly initialValues = input<Record<string, unknown> | null>(null)
   /** When set, the name field is pre-filled and made read-only. */
@@ -501,7 +497,6 @@ export class DynamicForm implements OnInit {
   readonly created = output<void>()
   readonly cancelled = output<void>()
   readonly requestCreate = output<ResourceKind>()
-  readonly connectionsChanged = output<{ withSql: boolean; withCache: boolean }>()
 
   private readonly schemaService = inject(SchemaService)
   private readonly workspaceService = inject(WorkspaceService)
@@ -642,14 +637,7 @@ export class DynamicForm implements OnInit {
       for (const f of fields) if (!f.editable) form.get(f.key)?.disable()
     }
     this.before = buildParams(form.getRawValue(), fields)
-    if (this.readonly()) {
-      form.disable()
-      if (this.connectionsEditable()) {
-        for (const f of fields.filter((field) => !!field.connection)) {
-          form.get(f.key)?.enable()
-        }
-      }
-    }
+    if (this.readonly()) form.disable()
     return form
   })
 
@@ -697,7 +685,6 @@ export class DynamicForm implements OnInit {
       return n
     })
     this.showConnectionPicker.set(false)
-    if (this.connectionsEditable()) this.emitConnectionsChanged()
   }
 
   protected removeConnection(key: string) {
@@ -712,15 +699,6 @@ export class DynamicForm implements OnInit {
       const n = new Set(s)
       n.delete(key)
       return n
-    })
-    if (this.connectionsEditable()) this.emitConnectionsChanged()
-  }
-
-  private emitConnectionsChanged() {
-    const shown = new Set(this.shownConnectionFields().map((f) => f.key))
-    this.connectionsChanged.emit({
-      withSql: shown.has("sqlRef"),
-      withCache: shown.has("cache"),
     })
   }
 

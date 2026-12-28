@@ -1,20 +1,55 @@
-import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core"
+import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core"
+
+export const APP_TAB = "launchpad-app"
+
+export interface News {
+  title: string
+  text: string
+  done: boolean
+}
 
 @Component({
   selector: "app-try-app",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="stage idle">
-      <h2>{{ headline() }}</h2>
-      <p class="lead">A website, an API and every kind of data store. All real, all yours.</p>
-      <a class="button" [href]="'https://' + appHost()" target="_blank" rel="noopener noreferrer"
-        >Open the app you just built ↗</a
+    <!-- Takes focus after a change is sent, because the panel that had it closes. -->
+    <section class="stage idle" tabindex="-1">
+      <div role="status">
+        <h2>{{ news()?.title ?? headline() }}</h2>
+        <p class="lead">
+          {{ news()?.text ?? "A website, an API and real data stores. All yours." }}
+        </p>
+      </div>
+      <!-- One named tab, so a second click brings the same app back. -->
+      <a class="button" [href]="'https://' + appHost()" [target]="appTab" (click)="opened.emit()"
+        >{{ news()?.done ? "See it in your app" : "Open the app you just built" }} ↗</a
       >
     </section>
   `,
   styleUrl: "../demo-stage.css",
+  styles: `
+    .stage {
+      scroll-margin-top: 5rem;
+      font-variant-numeric: tabular-nums;
+    }
+    /* An open settings panel has the next thing to click, so this button steps back. */
+    :host-context(.with-panel) .button {
+      box-shadow: inset 0 0 0 1px var(--color-border);
+      background: transparent;
+      color: var(--color-text);
+    }
+    .lead {
+      margin: 0.6rem 0 0;
+    }
+  `,
 })
 export class TryApp {
+  protected readonly appTab = APP_TAB
+  // The latest change to the app, as it rolls out and once it is live.
+  readonly news = input<News | null>(null)
+
+  readonly opened = output<void>()
+
   // The guest's own website, such as cosmic-taco.mattjarrett.dev.
   readonly appHost = input.required<string>()
 

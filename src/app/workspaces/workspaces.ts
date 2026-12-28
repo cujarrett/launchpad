@@ -21,6 +21,9 @@ import { WorkspaceList } from "./workspace-list/workspace-list"
 
 const GUEST_MAX = 10
 const MY_SANDBOXES_KEY = "launchpad:my-sandboxes"
+// demo-spa links here to start the workflow demo in one click.
+// Crawlers drop the part after #, so they never start one.
+const WORKFLOW_DEMO_HASH = "#workflow-demo"
 
 function readMySandboxes(): Record<string, number> {
   try {
@@ -146,7 +149,10 @@ function pickGuestName(
               <button class="sandbox-btn" (click)="openPicker()">Launch a demo</button>
               <a class="how-btn" routerLink="/how-it-works">How it works</a>
             </div>
-            <p class="sandbox-tagline">Real infrastructure. Powered by Kubernetes and AWS.</p>
+            <p class="sandbox-tagline">
+              Launch a real app on a live Kubernetes cluster. It is yours for 10 minutes. No
+              sign-up.
+            </p>
             @if (createGuestError()) {
               <p class="field-error">{{ createGuestError() }}</p>
             }
@@ -538,6 +544,11 @@ export class Workspaces implements OnInit, OnDestroy {
     if (typeof guestError === "string") this.createGuestError.set(guestError)
     // Set by the button on an ended sandbox, which leads straight to the demos.
     if (history.state?.pickDemo) this.openPicker()
+    // With every slot taken, the visitor stays here and reads when the next one opens.
+    if (location.hash === WORKFLOW_DEMO_HASH && !this.error() && this.slotsRemaining() > 0) {
+      await this.launchGuestWorkspace("WorkflowSpace", true)
+      return
+    }
 
     // Sandboxes started in other tabs or by other visitors show up without a reload.
     this.refreshInterval = setInterval(() => this.refresh(), 30_000)
@@ -656,11 +667,13 @@ export class Workspaces implements OnInit, OnDestroy {
   }
 
   // The sandbox page makes the create call, so it can show the rollout straight away.
-  async launchGuestWorkspace(kind: ResourceKind) {
+  // A launch from a link replaces that link in the history, so Back never launches again.
+  async launchGuestWorkspace(kind: ResourceKind, fromLink = false) {
     const name = this.freshGuestName()
     this.rememberSandbox(`guest-${name}`)
     await this.router.navigate(["/workspaces", `guest-${name}`], {
       state: { newGuest: { name, kind } },
+      replaceUrl: fromLink,
     })
   }
 }

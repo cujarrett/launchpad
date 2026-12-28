@@ -10,7 +10,6 @@ import {
   output,
   signal,
 } from "@angular/core"
-import { firstValueFrom } from "rxjs"
 import {
   Resource,
   ResourceKind,
@@ -18,17 +17,18 @@ import {
   RESOURCE_KIND_LABELS,
   RESOURCE_KIND_TYPES,
 } from "../../core/models/workspace.model"
-import { WorkspaceService } from "../../core/services/workspace.service"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
 import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
+import { ApiSettings, STORE_SWITCH, apiSettings } from "../guest-tune/api-change"
+import { GuestTune } from "../guest-tune/guest-tune"
 
 @Component({
   selector: "app-resource-card",
-  imports: [DynamicForm, KindIcon],
+  imports: [DynamicForm, GuestTune, KindIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (expanded()) {
-      <div class="resource-card">
+      <div class="resource-card" tabindex="-1">
         <div class="resource-card-row">
           <span class="kind" [class]="'type-' + kindType(resource().kind)">
             <span class="kind-chip"><app-kind-icon [kind]="resource().kind" /></span
@@ -37,22 +37,24 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
           <span class="name" [title]="resource().name">{{ resource().name }}</span>
           <span
             class="status"
-            [class.ready]="effectiveReady() && !isIntegrating()"
+            [class.ready]="off() || (effectiveReady() && !isIntegrating())"
             [class.integrating]="isIntegrating()"
             [class.error]="status() != null && !status()!.synced"
             [class.unknown]="status() == null"
             [title]="statusTitle()"
           >
             {{
-              status() == null
-                ? "Waiting"
-                : isIntegrating()
-                  ? "Connecting"
-                  : effectiveReady()
-                    ? "Running"
-                    : !status()!.synced
-                      ? "Can't update"
-                      : "Starting"
+              off()
+                ? "Not connected"
+                : status() == null
+                  ? "Waiting"
+                  : isIntegrating()
+                    ? "Connecting"
+                    : effectiveReady()
+                      ? "Running"
+                      : !status()!.synced
+                        ? "Can't update"
+                        : "Starting"
             }}
           </span>
           @if (statusMessage()) {
@@ -62,7 +64,7 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
               >{{ statusMessage() }}</span
             >
           }
-          @if (previewUrl()) {
+          @if (previewUrl() && !tunes()) {
             <a
               class="preview-link"
               [href]="previewUrl()"
@@ -95,29 +97,28 @@ import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
           </button>
         </div>
 
-        <div class="resource-edit">
-          <app-dynamic-form
-            mode="edit"
-            [initialValues]="resource().spec"
+        @if (tunes(); as api) {
+          <app-guest-tune
             [workspace]="workspace()"
+            [api]="api"
             [kind]="resource().kind"
-            [resourceName]="resource().name"
-            [readonly]="!canEdit()"
-            [connectionsEditable]="canEditConnections()"
-            (created)="saved.emit()"
-            (cancelled)="toggled.emit()"
-            (requestCreate)="createKind.emit($event)"
-            (connectionsChanged)="onConnectionsChanged($event)"
+            [applied]="emitTuned"
           />
-        </div>
-        @if (pendingRefs() !== null) {
-          <div style="padding: 1rem 1rem 0.5rem; display: flex; align-items: center; gap: 0.5rem">
-            <button (click)="saveConnections()" [disabled]="connectionsSaving()">
-              {{ connectionsSaving() ? "Saving…" : "Save integrations" }}
-            </button>
-            @if (connectionsUpdateError()) {
-              <span class="field-error" style="margin: 0">{{ connectionsUpdateError() }}</span>
-            }
+        }
+        <!-- A guest uses the buttons above, so the full form is for everything else. -->
+        @if (!tunes() || canEdit()) {
+          <div class="resource-edit">
+            <app-dynamic-form
+              mode="edit"
+              [initialValues]="resource().spec"
+              [workspace]="workspace()"
+              [kind]="resource().kind"
+              [resourceName]="resource().name"
+              [readonly]="!canEdit()"
+              (created)="saved.emit()"
+              (cancelled)="toggled.emit()"
+              (requestCreate)="createKind.emit($event)"
+            />
           </div>
         }
       </div>
@@ -131,43 +132,47 @@ export class ResourceCard {
   /** Controlled by the parent. True while this resource's settings are open. */
   readonly expanded = input<boolean>(false)
   readonly canEdit = input<boolean>(true)
-  /** When true, the Connections section is editable (guest sandbox Api only). */
-  readonly canEditConnections = input<boolean>(false)
+  /** The API of a guest's live app demo, which they can change while it runs. */
+  readonly tunableApi = input<Resource | null>(null)
+  // The API's own box and its stores' boxes can change it.
+  protected readonly tunes = computed(() => {
+    const api = this.tunableApi()
+    const { name, kind } = this.resource()
+    return api && (name === api.name || kind in STORE_SWITCH) ? api : null
+  })
+
+  protected readonly off = computed(() => {
+    const api = this.tunes()
+    const store = STORE_SWITCH[this.resource().kind]
+    return !!api && !!store && !apiSettings(api.spec)[store]
+  })
 
   readonly toggled = output<void>()
   readonly deleted = output<string>()
   readonly saved = output<void>()
+  readonly tuned = output<{ from: ApiSettings; to: ApiSettings }>()
+  protected readonly emitTuned = (change: { from: ApiSettings; to: ApiSettings }) =>
+    this.tuned.emit(change)
   readonly createKind = output<ResourceKind>()
   readonly previewReady = output<string>()
 
   protected readonly confirming = signal(false)
-  protected readonly connectionsUpdateError = signal<string | null>(null)
-  protected readonly pendingRefs = signal<{ withSql: boolean; withCache: boolean } | null>(null)
-  protected readonly connectionsSaving = signal(false)
   protected readonly previewVisible = signal(false)
-  // Set true after saving integrations - suppresses probe re-confirmation until
-  // status cycles through not-ready (pod restarted), then clears itself.
-  protected readonly awaitingRedeploy = signal(false)
   protected readonly effectiveReady = computed(() => this.status()?.ready ?? false)
   protected readonly isIntegrating = computed(
-    () =>
-      this.effectiveReady() &&
-      !!this.probeUrl() &&
-      (!this.previewVisible() || this.awaitingRedeploy()),
+    () => this.effectiveReady() && !!this.probeUrl() && !this.previewVisible(),
   )
   private probeInterval: ReturnType<typeof setInterval> | null = null
 
-  private readonly workspaceService = inject(WorkspaceService)
   private readonly destroyRef = inject(DestroyRef)
 
   constructor() {
     effect(() => {
       const ready = this.effectiveReady()
       const probeUrl = this.probeUrl()
-      const awaiting = this.awaitingRedeploy()
-      if (ready && probeUrl && !this.previewVisible() && !awaiting) {
+      if (ready && probeUrl && !this.previewVisible()) {
         this.startProbing(probeUrl)
-      } else if (ready && !probeUrl && this.isInternalHost() && !awaiting) {
+      } else if (ready && !probeUrl && this.isInternalHost()) {
         // Internal hosts use self-signed certs - browser can't probe them.
         // Mark visible immediately once Crossplane says ready.
         this.previewVisible.set(true)
@@ -175,7 +180,6 @@ export class ResourceCard {
       } else if (!ready) {
         this.stopProbing()
         this.previewVisible.set(false)
-        this.awaitingRedeploy.set(false) // status cycled - allow probing on next ready
       }
     })
     this.destroyRef.onDestroy(() => this.stopProbing())
@@ -272,34 +276,6 @@ export class ResourceCard {
   kindLabel = (kind: string) =>
     RESOURCE_KIND_LABELS[kind as keyof typeof RESOURCE_KIND_LABELS] ?? kind
   kindType = (kind: string) => RESOURCE_KIND_TYPES[kind as keyof typeof RESOURCE_KIND_TYPES]
-
-  onConnectionsChanged(refs: { withSql: boolean; withCache: boolean }) {
-    this.connectionsUpdateError.set(null)
-    this.pendingRefs.set(refs)
-  }
-
-  async saveConnections() {
-    const refs = this.pendingRefs()
-    if (!refs) return
-    this.connectionsSaving.set(true)
-    this.connectionsUpdateError.set(null)
-    try {
-      await firstValueFrom(
-        this.workspaceService.patchGuestResourceRefs(this.workspace(), this.resource().name, refs),
-      )
-      this.pendingRefs.set(null)
-      // Immediately drop the preview link - the pod is about to restart.
-      // awaitingRedeploy blocks the probe from re-confirming the old pod;
-      // it clears itself once status cycles through not-ready.
-      this.stopProbing()
-      this.previewVisible.set(false)
-      this.awaitingRedeploy.set(true)
-    } catch {
-      this.connectionsUpdateError.set("Failed to save connection changes.")
-    } finally {
-      this.connectionsSaving.set(false)
-    }
-  }
 
   confirmDelete() {
     this.confirming.set(false)

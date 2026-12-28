@@ -154,7 +154,8 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     // Phase 5 is the "done" sentinel - skip it so it can't pollute totalDuration.
     effect(() => {
       const phase = this.phaseIdx()
-      if (phase < 0 || phase === 5) return
+      // A change to a finished sandbox is not part of its build.
+      if (phase < 0 || phase === 5 || this.doneTime() !== null) return
       this.phaseTimes.update((t) => {
         if (t[phase] !== undefined) return t
         const updated = { ...t, [phase]: Date.now() }

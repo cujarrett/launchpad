@@ -101,7 +101,7 @@ Notable methods:
 - `editResource(workspace, name, changes)`
 - Guest methods:
   - `createGuestWorkspace(name)`
-  - `patchGuestResourceRefs(...)`
+  - `patchGuestApi(...)`
 
 ### `src/app/core/services/schema.service.ts`
 
@@ -150,6 +150,7 @@ Workspace list page.
 - Splits display into standard workspaces and guest sandboxes.
 - Contributor users can create regular workspaces.
 - Everyone else picks a demo, and it launches in a guest workspace with a random name.
+- `demo-spa` links to `/#workflow-demo`, which skips the picker and launches the workflow demo.
 - Guest cards show live TTL countdown.
 - `launchGuestWorkspace()` navigates to the new workspace's route immediately after picking a name, without waiting for the create request to finish - the name is validated in-memory server-side before any Git write, so it's safe to assume success. The create call itself fires in the background; a failure (rare - mostly a 409 name race) bounces the user back with the error surfaced.
 
@@ -174,7 +175,17 @@ One resource card.
 - Expands into edit/view form (`DynamicForm`).
 - Handles resource delete confirmation.
 - Detects preview readiness for API/SPA hosts by probing `/readyz` on an Api and `/healthz` on a Spa, and emits readiness upward.
-- In guest API mode, supports integration toggles persisted via `patchGuestResourceRefs`.
+- Shows `GuestTune` above the settings of a guest's API and its data stores.
+
+### `src/app/workspaces/guest-tune/`
+
+What a guest can change once their app is live.
+
+- `guest-tune.ts` sets the number of copies, up to 3, and adds or removes each data store.
+- An app launches without a SQL database. Adding it the first time creates one.
+- `api-change.ts` reads the rollout from the live pods and picks the next thing to suggest, up to three.
+- Opening the app also opens the API's settings, so they are waiting when the guest comes back.
+- A removed store in `demo-spa` links back to the same Launchpad tab with `#change`, which opens those settings.
 
 ### `src/app/workspaces/workspace-list/workspace-list.ts`
 
@@ -216,6 +227,8 @@ The clock starts at the click and stops when the cluster saw the last resource b
 ### `src/app/workspaces/try-app/try-app.ts`
 
 The finished API demo. Once the guest opens the app, it reads the store timings from the guest's own API every 5 seconds and shows them beside the platform average.
+
+It also reports each change the guest makes, from "Adding the SQL database" to "SQL database added in 31s". The app always opens in the same tab.
 
 ### `src/app/workspaces/try-workflow/try-workflow.ts`
 
