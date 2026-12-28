@@ -39,6 +39,7 @@ import { GuestTune } from "../guest-tune/guest-tune"
             class="status"
             [class.ready]="off() || (effectiveReady() && !isIntegrating())"
             [class.integrating]="isIntegrating()"
+            [class.updating]="updating()"
             [class.error]="status() != null && !status()!.synced"
             [class.unknown]="status() == null"
             [title]="statusTitle()"
@@ -54,7 +55,9 @@ import { GuestTune } from "../guest-tune/guest-tune"
                       ? "Running"
                       : !status()!.synced
                         ? "Can't update"
-                        : "Starting"
+                        : updating()
+                          ? "Updating"
+                          : "Starting"
             }}
           </span>
           @if (statusMessage()) {
@@ -129,6 +132,8 @@ export class ResourceCard {
   readonly resource = input.required<Resource>()
   readonly workspace = input.required<string>()
   readonly status = input<ResourceStatus | null>(null)
+  /** True while a copy of this API is answering, even midway through a change. */
+  readonly serving = input(false)
   /** Controlled by the parent. True while this resource's settings are open. */
   readonly expanded = input<boolean>(false)
   readonly canEdit = input<boolean>(true)
@@ -159,6 +164,10 @@ export class ResourceCard {
   protected readonly confirming = signal(false)
   protected readonly previewVisible = signal(false)
   protected readonly effectiveReady = computed(() => this.status()?.ready ?? false)
+  protected readonly updating = computed(() => {
+    const s = this.status()
+    return !this.off() && !!s && s.synced && !s.ready && this.serving()
+  })
   protected readonly isIntegrating = computed(
     () => this.effectiveReady() && !!this.probeUrl() && !this.previewVisible(),
   )
@@ -251,6 +260,7 @@ export class ResourceCard {
     if (!s) return "ArgoCD is syncing your changes to the cluster…"
     if (s.ready) return "Up and running"
     if (!s.synced) return s.message || "Something went wrong"
+    if (this.updating()) return "Your app stays up while this change rolls out"
     return "Crossplane is wiring your resources together…"
   })
 

@@ -649,6 +649,10 @@ form {
   color: var(--color-text);
   background: var(--color-lift);
 }
+.resource-card .status.updating {
+  color: var(--color-accent-hover);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
 .resource-card .status.error {
   color: var(--color-error);
   background: color-mix(in srgb, var(--color-error) 12%, transparent);
@@ -1251,6 +1255,10 @@ details.advanced-fields .form-fields {
 .arch-node-pill--off {
   background: var(--color-lift);
   color: var(--color-text);
+}
+.arch-node-pill--updating {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent-hover);
 }
 .arch-node-count + .arch-node-pill {
   margin-left: 0.3rem;

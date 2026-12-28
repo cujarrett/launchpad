@@ -459,6 +459,18 @@ describe("WorkspaceArch", () => {
     expect(pills[0].closest(".arch-node")?.textContent).toContain("magic-pretzel-api")
   })
 
+  it("keeps an API drawn as up while it changes with a copy still answering", () => {
+    const changing = { ...readyStatus("Api", "magic-pretzel-api"), ready: false }
+    const fixture = mount(guestResources, { "Api/magic-pretzel-api": changing })
+    fixture.componentRef.setInput("serving", "magic-pretzel-api")
+    fixture.detectChanges()
+    const el: HTMLElement = fixture.nativeElement
+    const pills = [...el.querySelectorAll(".arch-node-pill")]
+    expect(pills.map((p) => p.textContent?.trim())).toEqual(["Updating"])
+    expect(pills[0].closest(".arch-node")?.classList).toContain("arch-node--ok")
+    expect(el.querySelector(".arch-node--warn")).toBeNull()
+  })
+
   it("says Can't update on a box whose change was refused", () => {
     const refused = { ...readyStatus("Api", "magic-pretzel-api"), synced: false }
     const el: HTMLElement = mount(guestResources, {

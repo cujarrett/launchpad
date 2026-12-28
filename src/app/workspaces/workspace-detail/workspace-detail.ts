@@ -237,6 +237,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   [resources]="resources()"
                   [statusMap]="statusMap()"
                   [workspace]="name()"
+                  [serving]="servingApi()"
                   [open]="expandedResource()"
                   (picked)="pick($event)"
                 />
@@ -252,6 +253,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   [resource]="resource"
                   [workspace]="name()"
                   [status]="statusMap()[statusKey(resource.kind, resource.name)] ?? null"
+                  [serving]="resource.kind === 'Api' && resource.name === servingApi()"
                   [expanded]="expandedResource() === resource.name"
                   [canEdit]="roleService.isContributor()"
                   [tunableApi]="tunableApi()"
@@ -576,6 +578,10 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
       (p): p is ResourceStatus => !!api && !!p && p.name.startsWith(`${api.name}-`),
     )
   })
+  // A rollout keeps old copies answering until new ones are ready, so the app is up.
+  protected readonly servingApi = computed(() =>
+    this.apiPods().some((p) => p.ready) ? (this.tunableApi()?.name ?? null) : null,
+  )
   private readonly change = signal<(ApiChange & { at: number }) | null>(null)
   protected readonly changeSeconds = signal<number | null>(null)
   // demo-spa links here as #change, for a guest who wants to add a store.

@@ -283,7 +283,8 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
 
               @for (node of l.nodes; track node.id) {
                 @let status = nodeStatus(node);
-                @let ok = status !== null && status.synced && status.ready;
+                @let ok = status !== null && isUp(status);
+                @let updating = ok && !status?.ready && node.id === node.resource;
                 <!-- A cache has no status of its own, so only its API's box names trouble. -->
                 @let off = isOff(node);
                 @let trouble = !off && status !== null && !ok && node.id === node.resource;
@@ -323,6 +324,8 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                     }
                     @if (off) {
                       <span class="arch-node-pill arch-node-pill--off">Removed</span>
+                    } @else if (updating) {
+                      <span class="arch-node-pill arch-node-pill--updating">Updating</span>
                     } @else if (trouble) {
                       <span class="arch-node-pill">{{
                         status?.synced ? "Starting" : "Can't update"
@@ -346,6 +349,8 @@ export class WorkspaceArch {
   // The workspace name is its namespace. Resources from the API carry no namespace.
   readonly workspace = input("")
   readonly statusMap = input<Partial<Record<string, ResourceStatus>>>({})
+  // The API with a copy answering right now. It stays drawn as up while it changes.
+  readonly serving = input<string | null>(null)
   // The resource whose settings are open beside the diagram.
   readonly open = input<string | null>(null)
   readonly picked = output<string>()
@@ -893,6 +898,10 @@ export class WorkspaceArch {
     return this.statusMap()[node.statusName] ?? null
   }
 
+  protected isUp(s: ResourceStatus): boolean {
+    return s.synced && (s.ready || (s.kind === "Api" && s.name === this.serving()))
+  }
+
   private idOk(id: string): boolean {
     if (id === USER_NODE_ID) return true
     const layout = this.layout()
@@ -900,7 +909,7 @@ export class WorkspaceArch {
     if (node?.isExternal) return true
     if (!node?.statusName) return false
     const s = this.statusMap()[node.statusName]
-    return s?.synced === true && s?.ready === true
+    return !!s && this.isUp(s)
   }
 
   protected edgeOk(edge: PlacedEdge): boolean {
