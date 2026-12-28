@@ -27,6 +27,7 @@ import {
   ResourceKind,
   ResourceStatus,
   RESOURCE_KIND_LABELS,
+  RESOURCE_KIND_TYPES,
   statusKey,
 } from "../../core/models/workspace.model"
 import { ResourceCard } from "../resource-card/resource-card"
@@ -61,15 +62,15 @@ const PLATFORM_KINDS: ResourceKind[] = [
 ]
 
 const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
-  Api: "REST API with HTTPS, metrics, and optional service bindings.",
-  Spa: "Static frontend app served over HTTPS.",
-  Sql: "Relational database with automatic service binding.",
-  NoSql: "NoSQL key-value store. Fast lookups, flexible schemas.",
-  ObjectStorage: "Object storage for files, assets, and blobs.",
+  Api: "Backend service with HTTPS and metrics.",
+  Spa: "Website that runs in the browser.",
+  Sql: "Tables and queries for an API.",
+  NoSql: "Fast lookups by key.",
+  ObjectStorage: "Files, images and backups.",
   Cache: "In-memory cache cluster.",
-  Topic: "Async messaging topic with JetStream.",
-  Subscription: "Durable message subscription wired to a topic.",
-  Wordpress: "Managed WordPress site with MariaDB.",
+  Topic: "Where an API publishes messages.",
+  Subscription: "Delivers a topic's messages to an API.",
+  Wordpress: "WordPress site with its own database.",
   GraphApi: "API whose schema joins a federated graph.",
   FederatedGraph: "One GraphQL endpoint joining every subgraph.",
   WorkflowSpace: "Steps that finish even when a worker dies. Runs on Temporal.",
@@ -176,18 +177,20 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         @if (creating()) {
           <div class="create-panel">
             @if (!selectedKind()) {
-              <h3 class="create-heading">Choose a resource type</h3>
+              <div class="create-top">
+                <h2>What do you want to add?</h2>
+                <button type="button" class="secondary" (click)="cancelCreate()">Cancel</button>
+              </div>
               <div class="kind-grid">
                 @for (k of platformKinds; track k) {
                   <button class="kind-card" type="button" (click)="selectedKind.set(k)">
-                    <app-kind-icon class="kind-icon" [kind]="k" />
+                    <span class="kind-tile" [class]="'type-' + kindTypes[k]"
+                      ><app-kind-icon [kind]="k"
+                    /></span>
                     <span class="kind-name">{{ labels[k] }}</span>
                     <span class="kind-desc">{{ kindDesc[k] }}</span>
                   </button>
                 }
-              </div>
-              <div class="form-actions">
-                <button type="button" class="secondary" (click)="cancelCreate()">Cancel</button>
               </div>
             } @else {
               <app-create-resource
@@ -358,49 +361,84 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
       }
       @media (max-width: 480px) {
         .create-panel {
-          padding: 0.5rem 0 1rem;
+          padding: 0.5rem;
         }
       }
-      .create-heading {
-        margin: 0 0 1rem;
+      .create-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 1rem;
       }
       .kind-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(10.67rem, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 0.75rem;
-        margin-bottom: 1.25rem;
       }
       .kind-card {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.25rem;
-        padding: 0.75rem;
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 8px;
-        cursor: pointer;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-content: center;
+        column-gap: 0.9rem;
+        padding: 0.9rem;
+        background: var(--color-bg);
+        border-color: var(--color-border);
+        color: var(--color-text);
         text-align: left;
-        transition:
-          border-color 0.15s,
-          background 0.15s;
       }
-      .kind-card:hover {
-        background: rgba(255, 255, 255, 0.08);
-        border-color: rgba(255, 255, 255, 0.25);
+      .kind-card:focus-visible {
+        outline: 2px solid var(--color-text);
+        outline-offset: 2px;
       }
-      .kind-icon {
+      /* A phone keeps hover on whatever lands under the last tap, so this is for a mouse only. */
+      @media (hover: hover) {
+        .kind-card:hover {
+          background: var(--color-lift);
+          border-color: var(--color-text-muted);
+        }
+      }
+      .kind-tile {
+        grid-row: span 2;
+        align-self: center;
+        display: grid;
+        place-items: center;
+        width: 2.75rem;
+        height: 2.75rem;
+        border-radius: var(--radius-sm);
+        background: var(--tile);
+        color: var(--tile-text);
         font-size: 1.4rem;
-        line-height: 1;
       }
       .kind-name {
-        font-size: 0.875rem;
-        font-weight: 600;
+        font-size: 1rem;
+        line-height: 1.4;
       }
       .kind-desc {
-        font-size: 0.75rem;
-        opacity: 0.6;
-        line-height: 1.3;
+        font-size: 0.8125rem;
+        font-weight: 400;
+        line-height: 1.35;
+        color: var(--color-text-muted);
+      }
+      @media (max-width: 1100px) {
+        .kind-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      /* One row each, short enough that all eight fit on the first phone screen. */
+      @media (max-width: 600px) {
+        .kind-grid {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0.3rem;
+        }
+        .kind-card {
+          padding: 0.25rem 0.6rem;
+        }
+        .kind-tile {
+          width: 2.25rem;
+          height: 2.25rem;
+          font-size: 1.15rem;
+        }
       }
       .story {
         display: flex;
@@ -641,6 +679,7 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
 
   readonly platformKinds = PLATFORM_KINDS
   readonly labels = RESOURCE_KIND_LABELS
+  protected readonly kindTypes = RESOURCE_KIND_TYPES
   readonly kindDesc = PLATFORM_KIND_DESC
   protected readonly statusKey = statusKey
 
