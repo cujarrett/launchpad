@@ -162,7 +162,7 @@ Main orchestration screen for one workspace.
 - The first `loadResources()` call retries for up to about 25 seconds, because the list page opens this one before the files have landed in Git. Later refreshes don't retry.
 - Subscribes to live SSE status and stores by resource name (`statusMap`).
 - Shows the workspace map with a card per resource. Picking a box on the map opens its card.
-- Shows progress while resources move toward ready: the pipeline in a regular workspace, the live map in a sandbox.
+- Shows progress while resources move toward ready: each box shows its current step.
 - Shows the finished demo in a sandbox (`TryApp` or `TryWorkflow`).
 - Lets a Contributor add resources with the type picker and the dynamic form.
 - Supports workspace deletion when eligible.
@@ -218,9 +218,13 @@ Architecture diagram view.
 
 The demo picker. It offers two demos, `Api` and `WorkflowSpace`, and emits the one picked.
 
-### `src/app/workspaces/rollout-map/rollout-map.ts`
+### `src/app/workspaces/rollout-story/rollout-story.ts`
 
-The live map a sandbox shows while it builds. It lights each part as the platform reports it ready, under a running clock.
+The headline a sandbox shows while it builds, above the same workspace map it keeps once live.
+
+- Explains one real event at a time, such as the API getting its SPIFFE identity, and rings that box on the map.
+- Takes every time from that sandbox. The cluster gives start and ready times.
+- Gives the map each box's current step. An arrow is drawn once the API has its service bindings, and traffic starts at live.
 
 The clock starts at the click and stops when the cluster saw the last resource become ready. Both times come from the server, so closing the tab changes nothing.
 

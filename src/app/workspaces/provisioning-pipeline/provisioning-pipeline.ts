@@ -35,7 +35,7 @@ const KIND_LABEL: Partial<Record<string, string>> = {
   FederatedGraph: "Federated graph",
 }
 
-function fmt(ms: number): string {
+export function fmt(ms: number): string {
   // Clamp at zero. A negative satisfies the `s < 60` branch below and prints
   // unchanged, so without this a bad input renders as "-112281s".
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -45,7 +45,7 @@ function fmt(ms: number): string {
   return r > 0 ? `${m}m ${r}s` : `${m}m`
 }
 
-// Times a sandbox's rollout and names what it waits on. The rollout map draws both.
+// Times a sandbox's rollout and names what it waits on. The page shows both.
 @Component({
   selector: "app-provisioning-pipeline",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -56,7 +56,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
   readonly statusMap = input.required<Partial<Record<string, ResourceStatus>>>()
   readonly podStatusMap = input<Partial<Record<string, ResourceStatus>>>({})
   readonly allPreviewsReady = input.required<boolean>()
-  readonly commitPlan = input<string[]>([])
+  readonly commitPlan = input<Resource[]>([])
   readonly workspace = input<string>("")
   // Server-persisted phase times - wins over localStorage so any browser sees the same data.
   readonly initialPhaseTimes = input<Record<string, string>>({})
@@ -354,7 +354,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     })),
   )
 
-  // Names the Entra step or the late part a rollout is waiting for. Empty when on time.
+  // Names the late part a rollout is waiting for. Empty when on time.
   readonly waiting = computed(() => {
     if (this.isDone()) return ""
     const resources = this.resources()
@@ -375,8 +375,7 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
         const names = resources
           .filter((r) => !status(r)?.ready)
           .map((r) => (r === api && step ? step.waitingOn : (KIND_LABEL[r.kind] ?? r.kind)))
-        const late = this.late(2, provisionSeconds(resources), names.join(", "))
-        return late || (step ? `Waiting on ${step.waitingOn}, usually ~${step.seconds}s` : "")
+        return this.late(2, provisionSeconds(resources), names.join(", "))
       }
       case 4:
         return this.late(4, HEALTH_S, "the public URL to answer")

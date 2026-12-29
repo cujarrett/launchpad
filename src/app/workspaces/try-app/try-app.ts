@@ -17,7 +17,10 @@ export interface News {
       <div role="status">
         <h2>{{ news()?.title ?? headline() }}</h2>
         <p class="lead">
-          {{ news()?.text ?? "A website, an API and real data stores. All yours." }}
+          {{
+            news()?.text ??
+              "It started with every connection and credential already in place. You clicked once."
+          }}
         </p>
       </div>
       <!-- One named tab, so a second click brings the same app back. -->
@@ -28,7 +31,13 @@ export interface News {
   `,
   styleUrl: "../demo-stage.css",
   styles: `
+    /* It takes over from the build headline, in the same space and with no panel. */
     .stage {
+      min-height: 14rem;
+      padding-block: 0;
+      border-color: transparent;
+      background: none;
+      animation: none;
       scroll-margin-top: 5rem;
       font-variant-numeric: tabular-nums;
     }
@@ -37,6 +46,15 @@ export interface News {
       box-shadow: inset 0 0 0 1px var(--color-border);
       background: transparent;
       color: var(--color-text);
+    }
+    /* Room for a third line of text on a phone. */
+    @media (max-width: 600px) {
+      .stage {
+        min-height: 16rem;
+      }
+    }
+    h2 {
+      font-size: clamp(1.7rem, 5vw, 2.9rem);
     }
     .lead {
       margin: 0.6rem 0 0;

@@ -22,6 +22,7 @@ import {
 } from "../../core/models/workspace.model"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
 import { STORE_SWITCH } from "../guest-tune/api-change"
+import { Build } from "../rollout-story/rollout-story"
 
 // Fixed geometry - layout is computed from data, never measured from the DOM.
 // Fits a sandbox's longest name, such as quantum-cactus-api-cache.
@@ -215,13 +216,18 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   </marker>
                 </defs>
                 @for (edge of l.edges; track edge.id) {
-                  @let ok = !edge.blocked && edgeOk(edge);
+                  @let made = isMade(edge);
+                  @let ok = made || (!build() && !edge.blocked && edgeOk(edge));
                   @let head =
-                    "url(#arch-arrow-" + (edge.blocked ? "blocked" : ok ? "ok" : "warn") + ")";
+                    "url(#arch-arrow-" +
+                    (edge.blocked ? "blocked" : ok || build() ? "ok" : "warn") +
+                    ")";
                   <g
                     class="arch-edge-g"
                     [class.arch-edge-g--ok]="ok"
-                    [class.arch-edge-g--warn]="!ok && !edge.blocked"
+                    [class.arch-edge-g--warn]="!build() && !ok && !edge.blocked"
+                    [class.arch-edge-g--planned]="build() && !ok"
+                    [class.arch-edge-g--made]="made"
                     [class.arch-edge-g--blocked]="edge.blocked"
                     [class.arch-edge-g--dim]="isEdgeDimmed(edge)"
                   >
@@ -238,7 +244,8 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                         blocked
                       </text>
                     }
-                    @if (ok) {
+                    <!-- Traffic starts once the app is live. -->
+                    @if (ok && !build()) {
                       <!-- Two dots. On a two-way arrow they travel in opposite directions.
                            Chrome freezes a dot whose keyPoints are bound, so each way is written out. -->
                       <circle r="2.5" class="arch-particle">
@@ -283,11 +290,12 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
 
               @for (node of l.nodes; track node.id) {
                 @let status = nodeStatus(node);
-                @let ok = status !== null && isUp(status);
-                @let updating = ok && !status?.ready && node.id === node.resource;
+                @let box = build()?.boxes?.[node.id];
+                @let ok = box ? box.ready : status !== null && isUp(status);
+                @let updating = !box && ok && !status?.ready && node.id === node.resource;
                 <!-- A cache has no status of its own, so only its API's box names trouble. -->
                 @let off = isOff(node);
-                @let trouble = !off && status !== null && !ok && node.id === node.resource;
+                @let trouble = !box && !off && status !== null && !ok && node.id === node.resource;
                 <div
                   class="arch-node"
                   [class]="node.type ? 'type-' + node.type : ''"
@@ -298,8 +306,10 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   [class.arch-node--dim]="isNodeDimmed(node.id)"
                   [class.arch-node--many]="node.replicas"
                   [class.arch-node--open]="node.id === open()"
-                  [attr.role]="node.resource ? 'button' : null"
-                  [attr.tabindex]="node.resource ? 0 : null"
+                  [class.arch-node--planned]="box && !box.started"
+                  [class.arch-node--told]="build() && node.id === build()?.told"
+                  [attr.role]="node.resource && !build() ? 'button' : null"
+                  [attr.tabindex]="node.resource && !build() ? 0 : null"
                   (click)="pick(node)"
                   (keydown.enter)="pick(node)"
                   (keydown.space)="$event.preventDefault(); pick(node)"
@@ -332,7 +342,13 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                       }}</span>
                     }
                   </div>
-                  <div class="arch-node-name">{{ node.label }}</div>
+                  @if (box && !ok) {
+                    <div class="arch-node-step">
+                      {{ box.step }} <span>{{ box.time }}</span>
+                    </div>
+                  } @else {
+                    <div class="arch-node-name">{{ node.label }}</div>
+                  }
                 </div>
               }
             </div>
@@ -353,6 +369,8 @@ export class WorkspaceArch {
   readonly serving = input<string | null>(null)
   // The resource whose settings are open beside the diagram.
   readonly open = input<string | null>(null)
+  // Set while a sandbox builds. Each box shows its current step, and none opens settings yet.
+  readonly build = input<Build | null>(null)
   readonly picked = output<string>()
 
   @ViewChild("archWrap", { static: true }) private wrapRef!: ElementRef<HTMLElement>
@@ -372,7 +390,7 @@ export class WorkspaceArch {
   }
 
   protected pick(node: DiagramNode) {
-    if (node.resource) this.picked.emit(node.resource)
+    if (node.resource && !this.build()) this.picked.emit(node.resource)
   }
 
   // The layout is worked out in pixels at the 15px root size and drawn in rem,
@@ -910,6 +928,12 @@ export class WorkspaceArch {
     if (!node?.statusName) return false
     const s = this.statusMap()[node.statusName]
     return !!s && this.isUp(s)
+  }
+
+  // While a sandbox builds, an arrow is drawn once the API can really use what it points at.
+  protected isMade(edge: PlacedEdge): boolean {
+    const build = this.build()
+    return !!build?.wired && this.resources().some((r) => r.kind === "Api" && r.name === edge.from)
   }
 
   protected edgeOk(edge: PlacedEdge): boolean {

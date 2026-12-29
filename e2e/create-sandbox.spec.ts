@@ -18,11 +18,11 @@ test("building the app demo renders every card without a refresh", async ({ page
 
   // The regression this guards against: resources arrive server-side but the
   // page never renders them, leaving "No resources yet" until a hard refresh.
-  // The map draws idle stations from the plan, so only a station that has started
+  // The map draws planned boxes first, so only a box that has started
   // building proves the page received that resource.
-  for (const name of ["Website", "API", "SQL database", "NoSQL database", "Object storage"]) {
+  for (const name of ["SPA", "API", "SQL Database", "NoSQL Database", "Object Storage"]) {
     await expect(
-      page.locator(".station:not(.idle) .name").getByText(name, { exact: true }),
+      page.locator(".arch-node:not(.arch-node--planned)").getByText(name, { exact: true }),
     ).toBeVisible({ timeout: 30_000 })
   }
 

@@ -47,7 +47,7 @@ export function entraSteps(status: ResourceStatus | undefined): EntraStep[] {
 }
 
 // Null when nothing has been measured for this kind.
-export function resourceSeconds(r: Resource, hasWorkflow: boolean): number | null {
+function resourceSeconds(r: Resource, hasWorkflow: boolean): number | null {
   if (r.kind === "Sql" && r.spec["backend"] === "public-cloud") return null
   if (r.kind === "Api" && hasWorkflow) return ENTRA_STEPS.reduce((n, s) => n + s.seconds, 0)
   return KIND_S[r.kind] ?? null

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, input, output } from "@angular/core
 import { KindIcon } from "../../core/kind-icon/kind-icon"
 import { techParts } from "../../core/tech-text"
 import {
+  Resource,
   ResourceKind,
   RESOURCE_KIND_TYPES,
   RESOURCE_KIND_LABELS,
@@ -14,10 +15,45 @@ import {
 // The API demo already includes a Single Page App, so the Spa has no card of its own.
 export const GUEST_KINDS: ResourceKind[] = ["Api", "WorkflowSpace"]
 
-// The steps the rollout shows while a demo's commit is in flight.
-export function guestCommitPlan(kind: ResourceKind): string[] {
-  if (kind === "WorkflowSpace") return ["Workflow space", "API"]
-  return ["Object storage", "SQL database", "NoSQL database", "Website", "API"]
+// The resources launchpad-api will write for a demo, so the map is whole before the files exist.
+// Names and links match guest.go in launchpad-api.
+export function guestPlan(kind: ResourceKind, workspace: string): Resource[] {
+  const slug = workspace.replace("guest-", "")
+  const name = (suffix: string) => `${slug}-${suffix}`
+  const resource = (kind: ResourceKind, suffix: string, spec: Resource["spec"] = {}): Resource => ({
+    kind,
+    name: name(suffix),
+    namespace: workspace,
+    spec,
+  })
+  const host = `${name("api")}.mattjarrett.dev`
+  if (kind === "WorkflowSpace") {
+    return [
+      resource("WorkflowSpace", "workflow-space"),
+      resource("Api", "api", {
+        host,
+        replicas: 2,
+        workflowSpaceRef: { name: name("workflow-space") },
+      }),
+    ]
+  }
+  return [
+    resource("ObjectStorage", "store"),
+    resource("Sql", "sql"),
+    resource("NoSql", "nosql"),
+    resource("Spa", "spa", {
+      host: `${slug}.mattjarrett.dev`,
+      apiProxies: [{ app: name("api") }],
+    }),
+    resource("Api", "api", {
+      host,
+      sqlRef: { name: name("sql") },
+      nosqlRef: { name: name("nosql") },
+      objectStorageRefs: [{ name: name("store") }],
+      cache: { enabled: true },
+      provides: [{ allowedCallers: [{ namespace: workspace, app: name("spa") }] }],
+    }),
+  ]
 }
 
 // Where a demo answers. The workflow demo has no website, so its API is the address.

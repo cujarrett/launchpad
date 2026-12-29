@@ -34,7 +34,7 @@ import { ResourceCard } from "../resource-card/resource-card"
 import { LaunchpadMark } from "../../core/launchpad-mark"
 import { CreateResource } from "../../create/create-resource"
 import { WorkspaceArch } from "../workspace-arch/workspace-arch"
-import { guestCommitPlan, guestHost } from "../guest-create/guest-create"
+import { guestHost, guestPlan } from "../guest-create/guest-create"
 import {
   ApiChange,
   ApiSettings,
@@ -44,7 +44,7 @@ import {
   rolloutOf,
 } from "../guest-tune/api-change"
 import { ProvisioningPipeline } from "../provisioning-pipeline/provisioning-pipeline"
-import { RolloutMap } from "../rollout-map/rollout-map"
+import { RolloutStory } from "../rollout-story/rollout-story"
 import { APP_TAB, News, TryApp } from "../try-app/try-app"
 import { TryWorkflow } from "../try-workflow/try-workflow"
 import { SseService } from "../../core/services/sse.service"
@@ -91,7 +91,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
     CreateResource,
     WorkspaceArch,
     ProvisioningPipeline,
-    RolloutMap,
+    RolloutStory,
     TryApp,
     TryWorkflow,
     RouterLink,
@@ -203,9 +203,33 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
           </div>
         }
 
-        <!-- Ready: the live link and demo lead, above the map, so phones see them first.
-           CSS order moves them without remounting. -->
+        <!-- One headline above one map. While a sandbox builds, the headline explains what the
+           platform is doing. Once live, the demo takes its place and the map stays. -->
         <div class="story">
+          <!-- Outside the loading gate, so it stays mounted across resource refreshes.
+           It keeps the clock for the rollout and draws nothing itself. It comes first, because
+           everything below reads it. -->
+          @if (isGuest()) {
+            <app-provisioning-pipeline
+              [workspace]="name()"
+              [initialPhaseTimes]="guestPhaseTimes()"
+              [initialDoneTime]="guestDoneAt()"
+              [minPhaseTime]="guestMinPhaseTime()"
+              [resources]="resources()"
+              [statusMap]="statusMap()"
+              [podStatusMap]="podStatusMap()"
+              [allPreviewsReady]="allPreviewsReady()"
+              [commitPlan]="commitPlan()"
+            />
+          }
+          @if (pipelineActive() && shown().length) {
+            <app-rollout-story
+              [resources]="shown()"
+              [statusMap]="statusMap()"
+              [podStatusMap]="podStatusMap()"
+              [stages]="pipeline()?.stages() ?? []"
+            />
+          }
           <!-- The demo appears once the sandbox is ready, and is then the thing to do.
                It comes first here too, so the keyboard reaches it before the map. -->
           @if (isGuest() && liveApp(); as host) {
@@ -224,9 +248,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               [podStatusMap]="podStatusMap()"
             />
           }
-          <!-- A sandbox builds with the map on top. Once live, the diagram takes its place
-               under the headline. -->
-          <div class="cards" [class.sandbox]="isGuest()" [class.after-map]="pipelineActive()">
+          <div class="cards" [class.sandbox]="isGuest()">
             @if (loading()) {
               <p class="muted">Loading...</p>
             } @else if (loadError()) {
@@ -235,9 +257,10 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                 <button type="button" (click)="retryLoadResources()">Retry</button>
               </p>
             } @else {
-              @if (!pipelineActive()) {
+              @if (shown().length) {
                 <app-workspace-arch
-                  [resources]="resources()"
+                  [resources]="shown()"
+                  [build]="story()?.build() ?? null"
                   [statusMap]="statusMap()"
                   [workspace]="name()"
                   [serving]="servingApi()"
@@ -245,8 +268,13 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   (picked)="pick($event)"
                 />
                 <p class="map-hint">
-                  Pick a box to
-                  {{ roleService.isContributor() || tunableApi() ? "change" : "see" }} its settings.
+                  @if (pipelineActive()) {
+                    {{ pipeline()?.waiting() || progress() }}
+                  } @else {
+                    Pick a box to
+                    {{ roleService.isContributor() || tunableApi() ? "change" : "see" }} its
+                    settings.
+                  }
                 </p>
               }
               <!-- Each one draws only while its settings are open. All stay mounted, because
@@ -278,33 +306,6 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               }
             }
           </div>
-          <!-- Outside the loading gate, so it stays mounted across resource refreshes.
-           It keeps the clock for the rollout map and draws nothing itself. -->
-          @if (isGuest()) {
-            <app-provisioning-pipeline
-              [workspace]="name()"
-              [initialPhaseTimes]="guestPhaseTimes()"
-              [initialDoneTime]="guestDoneAt()"
-              [minPhaseTime]="guestMinPhaseTime()"
-              [resources]="resources()"
-              [statusMap]="statusMap()"
-              [podStatusMap]="podStatusMap()"
-              [allPreviewsReady]="allPreviewsReady()"
-              [commitPlan]="commitPlan()"
-            />
-          }
-          @if (isGuest() && (resources().length > 0 || commitPlan().length > 0)) {
-            <app-rollout-map
-              [resources]="resources()"
-              [statusMap]="statusMap()"
-              [podStatusMap]="podStatusMap()"
-              [plan]="commitPlan()"
-              [done]="!pipelineActive() && resources().length > 0"
-              [elapsed]="pipeline()?.totalDuration() ?? null"
-              [stages]="pipeline()?.stages() ?? []"
-              [waiting]="pipeline()?.waiting() ?? ''"
-            />
-          }
         </div>
       }
     </div>
@@ -444,9 +445,6 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         display: flex;
         flex-direction: column;
       }
-      .cards {
-        order: 2;
-      }
       app-workspace-arch {
         display: block;
         margin-bottom: 2rem;
@@ -454,14 +452,9 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
       app-try-app,
       app-try-workflow {
         display: block;
-        order: 1;
+      }
+      app-try-workflow {
         margin-bottom: 0.75rem;
-      }
-      app-rollout-map {
-        order: 2;
-      }
-      .cards.sandbox {
-        order: 3;
       }
       /* A finished sandbox fits one laptop screen, footer included. */
       .sandbox app-workspace-arch {
@@ -470,15 +463,12 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
       .sandbox .map-hint {
         margin-top: -0.25rem;
       }
-      .cards.after-map {
-        order: 5;
-        margin-top: 2rem;
-      }
       .map-hint {
         margin: -1rem 0 0;
         font-size: 0.9rem;
         text-align: center;
         color: var(--color-text-muted);
+        font-variant-numeric: tabular-nums;
       }
       /* The map is the page, so it gets the width of a laptop. */
       .page {
@@ -505,6 +495,7 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
   private readonly route = inject(ActivatedRoute)
   protected readonly pipeline = viewChild(ProvisioningPipeline)
+  protected readonly story = viewChild(RolloutStory)
   private readonly router = inject(Router)
   private readonly workspaceService = inject(WorkspaceService)
   private readonly sseService = inject(SseService)
@@ -540,7 +531,25 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   protected readonly selectedKind = signal<ResourceKind | null>(null)
   protected readonly statusMap = signal<Partial<Record<string, ResourceStatus>>>({})
   protected readonly podStatusMap = signal<Partial<Record<string, ResourceStatus>>>({})
-  protected readonly commitPlan = signal<string[]>([])
+  protected readonly commitPlan = signal<Resource[]>([])
+  // Kept after the commit, because GitHub can list only some of the new files at first.
+  private readonly planned = signal<Resource[]>([])
+  // What the map draws. It keeps the plan's order, so no box moves as the files arrive.
+  protected readonly shown = computed(() => {
+    const made = this.resources()
+    const planned = this.planned()
+    const building = this.pipelineActive()
+    return [
+      ...planned.flatMap((p) => made.find((r) => r.name === p.name) ?? (building ? p : [])),
+      ...made.filter((r) => !planned.some((p) => p.name === r.name)),
+    ]
+  })
+  protected readonly progress = computed(() => {
+    const boxes = Object.values(this.story()?.build().boxes ?? {})
+    const time = this.pipeline()?.totalDuration()
+    const ready = `${boxes.filter((b) => b?.ready).length} of ${boxes.length} ready.`
+    return time ? `Going live: ${time} so far, ${ready}` : ready
+  })
   protected readonly expandedResource = signal<string | null>(null)
   // The resource just saved, so the page can say so.
   protected readonly saved = signal("")
@@ -671,7 +680,7 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   // The sandbox's public address, split so the visitor's own name stands out.
   protected readonly guestAddress = computed(() => {
     const workflow =
-      this.commitPlan().includes("Workflow space") ||
+      this.commitPlan().some((r) => r.kind === "WorkflowSpace") ||
       this.resources().some((r) => r.kind === "WorkflowSpace")
     const host = guestHost(this.name().replace("guest-", ""), workflow ? "WorkflowSpace" : "Api")
     return host.split(/\.(.*)/)
@@ -745,7 +754,9 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
       this.resources.set([])
       this.suppressLoadingIndicator = true
       this.loading.set(false)
-      this.commitPlan.set(guestCommitPlan(newGuest.kind))
+      const plan = guestPlan(newGuest.kind, workspaceName)
+      this.planned.set(plan)
+      this.commitPlan.set(plan)
       void this.createGuest(newGuest.name, newGuest.kind)
     }
 
