@@ -27,6 +27,7 @@ describe("activityOf", () => {
       { source: "foo-api", at: Date.parse("2026-01-02T03:00:26Z"), text: "Ready" },
     ])
     expect(texts(ready, ready)).toEqual([])
+    expect(texts(ready, { ...ready, ready: false })).toEqual([])
   })
 
   it("follows a copy as it starts, gets its bindings and stops", () => {

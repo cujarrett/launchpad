@@ -67,7 +67,8 @@ export function activityOf(
     const text = MADE[kind]
     if (text && !prev?.composed?.includes(kind)) add(text, seen)
   }
+  // Ready can flip several times a second during one change, so only the cluster's own
+  // ready time counts. The badge beside the name shows a resource that is updating.
   if (next.ready && !prev?.ready) add("Ready", next.readyAt ?? seen)
-  if (!next.ready && prev?.ready) add("Updating", seen)
   return found
 }
