@@ -88,7 +88,7 @@ export function changeTitle(from: ApiSettings, to: ApiSettings, seconds: number 
   if (changed.length !== 1) return seconds ? `Changes live ${took}` : "Shipping your changes"
   if (key === "replicas") {
     const copies = to.replicas === 1 ? "1 copy" : `${to.replicas} copies`
-    return seconds ? `${copies} running ${took}` : `Going to ${copies}`
+    return seconds ? `${copies} running ${took}` : `Scaling to ${copies}`
   }
   const name = STORE_NAMES[key]
   if (!seconds) return `${to[key] ? "Adding" : "Removing"} the ${name}`
