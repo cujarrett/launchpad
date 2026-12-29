@@ -174,7 +174,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                     rx="14"
                   />
                   <text class="arch-boundary-label" [attr.x]="b.x + 10" [attr.y]="b.y - 8">
-                    This workspace
+                    {{ workspace().replace("guest-", "") }} workspace
                   </text>
                 }
                 <defs>

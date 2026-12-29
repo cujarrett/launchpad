@@ -20,6 +20,7 @@ import {
 import { KindIcon } from "../../core/kind-icon/kind-icon"
 import { DynamicForm } from "../../create/dynamic-form/dynamic-form"
 import { ApiSettings, STORE_SWITCH, apiSettings } from "../guest-tune/api-change"
+import { Activity } from "../activity/activity"
 import { GuestTune } from "../guest-tune/guest-tune"
 
 @Component({
@@ -67,16 +68,6 @@ import { GuestTune } from "../guest-tune/guest-tune"
               >{{ statusMessage() }}</span
             >
           }
-          @if (previewUrl() && !tunes()) {
-            <a
-              class="preview-link"
-              [href]="previewUrl()"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open preview"
-              >↗ Open</a
-            >
-          }
           @if (canEdit()) {
             @if (confirming()) {
               <span class="delete-confirm">
@@ -100,6 +91,16 @@ import { GuestTune } from "../guest-tune/guest-tune"
           </button>
         </div>
 
+        @if (previewUrl(); as url) {
+          <a
+            class="live-url"
+            [class]="'type-' + kindType(resource().kind)"
+            [href]="url"
+            target="_blank"
+            rel="noopener noreferrer"
+            >{{ url.replace("https://", "") }} <span aria-hidden="true">↗</span></a
+          >
+        }
         @if (tunes(); as api) {
           <app-guest-tune
             [workspace]="workspace()"
@@ -108,8 +109,20 @@ import { GuestTune } from "../guest-tune/guest-tune"
             [applied]="emitTuned"
           />
         }
-        <!-- A guest uses the buttons above, so the full form is for everything else. -->
-        @if (!tunes() || canEdit()) {
+        @if (activity().length) {
+          <section class="activity">
+            <h3>Activity</h3>
+            <ol>
+              @for (a of activity(); track $index) {
+                <li>
+                  <time>{{ clock(a.at) }}</time> {{ a.text }}
+                </li>
+              }
+            </ol>
+          </section>
+        }
+        <!-- In the app demo a guest uses the buttons above, so the full form is for everyone else. -->
+        @if (!tunableApi() || canEdit()) {
           <div class="resource-edit">
             <app-dynamic-form
               mode="edit"
@@ -132,6 +145,9 @@ export class ResourceCard {
   readonly resource = input.required<Resource>()
   readonly workspace = input.required<string>()
   readonly status = input<ResourceStatus | null>(null)
+  protected readonly clock = (at: number) => new Date(at).toLocaleTimeString()
+  /** What happened to this resource, newest first. */
+  readonly activity = input<Activity[]>([])
   /** True while a copy of this API is answering, even midway through a change. */
   readonly serving = input(false)
   /** Controlled by the parent. True while this resource's settings are open. */

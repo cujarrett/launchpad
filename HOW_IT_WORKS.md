@@ -174,6 +174,8 @@ One resource card.
 - Displays type, status, and optional message.
 - Expands into edit/view form (`DynamicForm`).
 - Handles resource delete confirmation.
+- Leads with the live address of a website or API.
+- Lists recent activity, such as service bindings delivered or a copy started. `activity.ts` reads it from the status stream, so a reload keeps only events the cluster timed.
 - Detects preview readiness for API/SPA hosts by probing `/readyz` on an Api and `/healthz` on a Spa, and emits readiness upward.
 - Shows `GuestTune` above the settings of a guest's API and its data stores.
 

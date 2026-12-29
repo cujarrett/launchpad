@@ -45,10 +45,16 @@ import {
 } from "../guest-tune/api-change"
 import { ProvisioningPipeline } from "../provisioning-pipeline/provisioning-pipeline"
 import { RolloutStory } from "../rollout-story/rollout-story"
-import { APP_TAB, News, TryApp } from "../try-app/try-app"
+import { Activity, activityOf } from "../activity/activity"
+import { News, TryApp } from "../try-app/try-app"
 import { TryWorkflow } from "../try-workflow/try-workflow"
 import { SseService } from "../../core/services/sse.service"
 import { environment } from "../../../environments/environment"
+
+// Enough for an API's whole start, from Git to ready.
+const MAX_ACTIVITY = 12
+// The current statuses arrive together, right after a connection opens.
+const REPLAY_MS = 2000
 
 const PLATFORM_KINDS: ResourceKind[] = [
   "Spa",
@@ -284,6 +290,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   [resource]="resource"
                   [workspace]="name()"
                   [status]="statusMap()[statusKey(resource.kind, resource.name)] ?? null"
+                  [activity]="activityFor(resource)"
                   [serving]="resource.kind === 'Api' && resource.name === servingApi()"
                   [expanded]="expandedResource() === resource.name"
                   [canEdit]="roleService.isContributor()"
@@ -531,6 +538,26 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   protected readonly selectedKind = signal<ResourceKind | null>(null)
   protected readonly statusMap = signal<Partial<Record<string, ResourceStatus>>>({})
   protected readonly podStatusMap = signal<Partial<Record<string, ResourceStatus>>>({})
+  // Collected from the status stream while this page is open. Newest first.
+  private readonly activity = signal<Activity[]>([])
+  protected activityFor({ kind, name }: Resource): Activity[] {
+    return this.activity()
+      .filter((a) => a.source === name || (kind === "Api" && a.source.startsWith(`${name}-`)))
+      .slice(0, MAX_ACTIVITY)
+  }
+  // A connection starts by replaying the current state, which is not news.
+  private replayUntil = 0
+  private recordActivity(prev: ResourceStatus | undefined, next: ResourceStatus) {
+    const live = Date.now() > this.replayUntil
+    this.addActivity(activityOf(prev, next, live))
+  }
+  private addActivity(found: Activity[]) {
+    const known = (a: Activity) =>
+      this.activity().some((b) => b.at === a.at && b.text === a.text && b.source === a.source)
+    const fresh = found.filter((a) => !known(a))
+    if (fresh.length)
+      this.activity.update((all) => [...fresh.reverse(), ...all].sort((a, b) => b.at - a.at))
+  }
   protected readonly commitPlan = signal<Resource[]>([])
   // Kept after the commit, because GitHub can list only some of the new files at first.
   private readonly planned = signal<Resource[]>([])
@@ -762,13 +789,17 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
 
     // Start SSE independently - don't block on resource loading.
     // A pod that stopped while the page was offline is never mentioned again, so its list starts over.
-    const forgetPods = () => this.podStatusMap.set({})
+    const forgetPods = () => {
+      this.replayUntil = Date.now() + REPLAY_MS
+      this.podStatusMap.set({})
+    }
     this.sseSub = this.sseService
       .watchStatus(`${environment.apiUrl}/status/watch`, forgetPods)
       .subscribe({
         next: (s) => {
           if (s.workspace !== workspaceName) return
           if (s.kind === "Pod") {
+            this.recordActivity(this.podStatusMap()[s.name], s)
             this.podStatusMap.update((m) => {
               const { [s.name]: _gone, ...rest } = m
               return s.deleted ? rest : { ...m, [s.name]: s }
@@ -776,6 +807,7 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
             return
           }
           const key = statusKey(s.kind, s.name)
+          this.recordActivity(this.statusMap()[key], s)
           if (s.ready) this.seenReady.add(key)
           // Suppress ERROR until the resource has been seen ready at least once -
           // avoids the jarring ERROR flash on initial SSE connect during Crossplane sync.
@@ -918,19 +950,16 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
       this.openSettings(api)
   }
 
-  // A guest can't change the website, so its box opens the app.
   protected pick(name: string) {
     const resource = this.resources().find((r) => r.name === name)
-    if (!resource) return
-    if (resource.kind === "Spa" && this.tunableApi() && !this.roleService.isContributor()) {
-      window.open(`https://${this.liveApp()}`, APP_TAB)
-      this.suggestChange()
-    } else this.openSettings(resource)
+    if (resource) this.openSettings(resource)
   }
 
   async onTuned({ from, to }: { from: ApiSettings; to: ApiSettings }) {
     this.expandedResource.set(null)
     this.changeSeconds.set(null)
+    const source = this.tunableApi()?.name
+    if (source) this.addActivity([{ source, at: Date.now(), text: changeTitle(from, to, null) }])
     this.change.set({ from, to, oldPods: this.apiPods().map((p) => p.name), at: Date.now() })
     // On a phone the news is above the map, so the page moves up to it.
     const news = this.host.nativeElement.querySelector<HTMLElement>("app-try-app .stage")

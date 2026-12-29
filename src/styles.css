@@ -675,18 +675,46 @@ form {
   color: var(--color-error);
 }
 
-.resource-card .preview-link {
-  font-size: 0.8125rem;
+/* The live address, in the color of its box on the map. */
+.resource-card .live-url {
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin: 0 1.25rem 0.75rem;
+  padding: 0.5rem 0;
+  color: var(--tile);
   font-weight: 700;
-  color: var(--color-on-accent);
-  text-decoration: none;
-  padding: 0.3rem 0.8rem;
-  border-radius: var(--radius-sm);
-  background: var(--color-accent);
-  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
 }
-.resource-card .preview-link:hover {
-  background: var(--color-accent-hover);
+.resource-card .live-url:hover {
+  text-decoration-thickness: 2px;
+}
+.resource-card .live-url:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.resource-card .activity {
+  padding: 1.25rem 1.5rem;
+  border-top: 1px solid var(--color-border);
+}
+.resource-card .activity h3 {
+  margin-bottom: 0.6rem;
+  font-size: 1.15rem;
+}
+.resource-card .activity ol {
+  display: grid;
+  gap: 0.35rem;
+  list-style: none;
+}
+.resource-card .activity li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+}
+.resource-card .activity time {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .resource-card .delete-btn {
@@ -1373,10 +1401,8 @@ details.advanced-fields .form-fields {
   stroke-width: 1;
 }
 .arch-boundary-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   fill: var(--color-text-muted);
 }
 
