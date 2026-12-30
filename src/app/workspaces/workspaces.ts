@@ -19,7 +19,7 @@ import { GuestCreate } from "./guest-create/guest-create"
 import { ResourceKind } from "../core/models/workspace.model"
 import { WorkspaceList } from "./workspace-list/workspace-list"
 
-const GUEST_MAX = 10
+const GUEST_MAX = 12
 const MY_SANDBOXES_KEY = "launchpad:my-sandboxes"
 // demo-spa links here to start the workflow demo in one click.
 // Crawlers drop the part after #, so they never start one.
@@ -282,7 +282,7 @@ function pickGuestName(
       .page.narrow {
         max-width: calc(48rem + 3rem);
       }
-      /* Four sandboxes per row, so all ten take three rows. */
+      /* Four sandboxes per row, so all twelve fill three rows. */
       @media (min-width: 768px) {
         .narrow .guest-tile {
           gap: 0.35rem;
@@ -311,10 +311,10 @@ function pickGuestName(
         width: 14rem;
       }
 
-      /* Ten sandboxes make two rows of five for the owner,
-         or five rows of two on a phone. */
+      /* Twelve sandboxes make three rows of four for the owner,
+         or six rows of two on a phone. */
       .card-grid {
-        grid-template-columns: repeat(auto-fill, minmax(min(12.67rem, 100%), 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
         gap: 0.5rem;
       }
       .workspace-tile {
