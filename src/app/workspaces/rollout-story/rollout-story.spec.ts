@@ -88,7 +88,7 @@ describe("RolloutStory", () => {
     const s = mount([guestPlan("Api", W)[1]])
     s.set({ statusMap: status("Sql", "foo-sql", { composed: ["Cluster"] }) })
     s.wait(12)
-    expect(s.title()).toBe("Your own PostgreSQL, with no ticket to file")
+    expect(s.title()).toBe("Your own PostgreSQL database")
     expect(s.text()).toContain("7s so far.")
     expect(s.build().boxes["foo-sql"]).toMatchObject({ step: "Service mesh", time: "7s" })
     s.set({ statusMap: status("Sql", "foo-sql", { ready: true, readyAt: at(22) }) })
@@ -115,7 +115,7 @@ describe("RolloutStory", () => {
     expect(s.build().wired).toBe(true)
     expect(s.build().boxes["foo-api"]?.step).toBe("Deployment")
     s.wait(5)
-    expect(s.title()).toBe("Your app is connected before it even starts")
+    expect(s.title()).toBe("Your app is connected before it starts")
     expect(s.text()).toContain("Two service bindings")
   })
 

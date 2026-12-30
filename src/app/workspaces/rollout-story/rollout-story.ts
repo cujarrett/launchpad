@@ -197,14 +197,12 @@ const COUNT = ["no", "one", "two", "three", "four", "five", "six"]
       font-weight: 600;
     }
     h2 {
-      max-width: 26ch;
       font-size: clamp(1.7rem, 5vw, 2.9rem);
       font-weight: 700;
       line-height: 1.1;
       letter-spacing: -0.03em;
     }
     .text {
-      max-width: 60ch;
       font-size: 1.2rem;
       font-variant-numeric: tabular-nums;
     }
@@ -343,10 +341,10 @@ export class RolloutStory {
       // The app's container starts only after its binding files are in place.
       {
         ...apiMoment(BINDING.label, {
-          title: "Your app is connected before it even starts",
+          title: "Your app is connected before it starts",
           text: `${
             bindings > 1 ? `${COUNT[bindings] ?? bindings} service bindings` : "Service bindings"
-          } put every connection detail and credential in place. You wired nothing.`.replace(
+          } supplied the connection details and credentials, so everything works together out of the box.`.replace(
             /^./,
             (c) => c.toUpperCase(),
           ),
@@ -356,7 +354,7 @@ export class RolloutStory {
       },
       apiMoment(DEPLOYMENT.label, {
         title: "Your code is starting on Kubernetes",
-        text: "You wrote no YAML. If the app crashes, it restarts itself.",
+        text: "If the app crashes, Kubernetes restarts it.",
         open: this.next("Api") === DEPLOYMENT.label,
         busy: true,
       }),
@@ -377,36 +375,36 @@ export class RolloutStory {
         kind: "Spa",
         chip: URL.label,
         title: "Your public address came with HTTPS",
-        text: `${site?.spec["host"]} is yours. Nobody asked for DNS or a certificate.`,
+        text: `Your site's address is ${site?.spec["host"]}.`,
         open: !!site && this.partReady("Spa", URL),
       },
       {
-        ...made("Sql", "Your own PostgreSQL, with no ticket to file", "The server is yours alone."),
+        ...made(
+          "Sql",
+          "Your own PostgreSQL database",
+          "CloudNativePG sets up the server, storage and certificates.",
+        ),
         ...(!sqlReady && {
-          text: `Starting now. ${soFar("Sql")}The server is yours alone.`,
+          text: `Starting now. ${soFar("Sql")}CloudNativePG sets up the server, storage and certificates.`,
           open: !!this.statusOf("Sql"),
           busy: true,
         }),
       },
       apiMoment(MESH.label, {
-        title: "Every call is encrypted, with no code from you",
+        title: "Every call between your apps is encrypted",
         text: "The service mesh is configured. It also refuses callers you didn't allow.",
         open: this.partReady("Api", MESH),
       }),
-      made(
-        "ObjectStorage",
-        "Cloud storage, and no access key to leak",
-        "The bucket is in AWS, and you never needed an account.",
-      ),
+      made("ObjectStorage", "Cloud storage without an access key", "The bucket is in AWS."),
       made(
         "NoSql",
-        "A cloud database nobody had to set up",
+        "Your own DynamoDB table",
         "Your app reaches its own data and nothing else in AWS.",
       ),
       made(
         "WorkflowSpace",
         "Your work can survive a server crash",
-        "Temporal is ready for you, and you run none of it.",
+        "Temporal saves each step, so work picks up where it stopped.",
       ),
       apiMoment(TEMPORAL_ACCESS.label, {
         title: "Your app is getting its permissions",
@@ -416,7 +414,7 @@ export class RolloutStory {
       }),
       apiMoment(ENTRA_APP.label, {
         title: "Your app is getting its own Microsoft sign-in",
-        text: `${soFar("Api")}Nobody registers it by hand, and it has no password to steal.`,
+        text: `${soFar("Api")}The platform registers it, and it signs in without a password.`,
         open: this.workflow() && !!this.statusOf("Api") && !entra,
         busy: true,
       }),
