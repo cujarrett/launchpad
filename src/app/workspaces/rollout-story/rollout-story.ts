@@ -106,7 +106,7 @@ export function waitingNames(message: string | undefined): string[] | null {
 // What the workspace map draws on one box while a sandbox builds.
 export interface BuildBox {
   step: string
-  // How long the box has been building. Empty before it starts.
+  // How long the box has been building, or how long Git has taken before it starts.
   time: string
   started: boolean
   ready: boolean
@@ -235,6 +235,10 @@ export class RolloutStory {
   }
   private readonly workflow = computed(() => !!this.find("WorkflowSpace"))
   private readonly saved = computed(() => this.stages()[0]?.state === "done")
+  // The commit, then the sync, runs before any box has a clock of its own.
+  private readonly stageTime = computed(
+    () => this.stages().find((s) => s.state === "active")?.time ?? "",
+  )
 
   // Everything but the website feeds the API.
   private readonly feeds = computed(() =>
@@ -431,7 +435,7 @@ export class RolloutStory {
           : this.saved()
             ? "Applying"
             : "Waiting for Git",
-        time: status ? this.soFar(kind) : "",
+        time: status ? this.soFar(kind) : this.stageTime(),
         started: !!status,
         ready: !!status?.ready,
       }

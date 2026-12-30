@@ -807,7 +807,12 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
             return
           }
           const key = statusKey(s.kind, s.name)
-          this.recordActivity(this.statusMap()[key], s)
+          const prev = this.statusMap()[key]
+          this.recordActivity(prev, s)
+          // Crossplane can flip Ready several times in a second as it builds. A box that was
+          // ready stays ready until the sandbox is live, so it never flashes back a step.
+          if (prev?.ready && !s.ready && this.pipelineActive())
+            s = { ...s, ready: true, readyAt: prev.readyAt }
           if (s.ready) this.seenReady.add(key)
           // Suppress ERROR until the resource has been seen ready at least once -
           // avoids the jarring ERROR flash on initial SSE connect during Crossplane sync.

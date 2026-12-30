@@ -69,6 +69,8 @@ describe("RolloutStory", () => {
     expect(s.title()).toBe("Writing your whole setup to Git")
     expect(Object.keys(s.build().boxes)).toHaveLength(6)
     expect(s.build().boxes["foo-sql"]).toMatchObject({ step: "Waiting for Git", started: false })
+    s.set({ stages: [{ state: "active", time: "1s" }] })
+    expect(s.build().boxes["foo-sql"]).toMatchObject({ step: "Waiting for Git", time: "1s" })
     s.set({ stages: saved })
     expect(s.title()).toBe("One click put your whole setup in Git")
     expect(s.text()).toContain("Saved in 2s.")
