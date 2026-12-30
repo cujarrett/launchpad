@@ -35,4 +35,26 @@ describe("ProvisioningPipeline", () => {
     expect(f.componentInstance.totalDuration()).toBe("31s")
     expect(recordGuestPhase).toHaveBeenCalledOnce()
   })
+
+  it("saves a finish the server already knew, so a later change can't move it", () => {
+    const recordGuestPhase = vi.fn()
+    TestBed.overrideProvider(WorkspaceService, { useValue: { recordGuestPhase } })
+    const clicked = Date.now() - 3 * 60_000
+    const at = (s: number) => new Date(clicked + s * 1000).toISOString()
+    const f = TestBed.createComponent(ProvisioningPipeline)
+    for (const [k, v] of Object.entries({
+      workspace: "guest-foo",
+      allPreviewsReady: false,
+      resources: [],
+      statusMap: {},
+      minPhaseTime: clicked,
+      initialPhaseTimes: { "0": at(0) },
+      initialDoneTime: at(31),
+    }))
+      f.componentRef.setInput(k, v)
+    f.detectChanges()
+
+    expect(f.componentInstance.totalDuration()).toBe("31s")
+    expect(recordGuestPhase).toHaveBeenCalledExactlyOnceWith("guest-foo", "", true)
+  })
 })

@@ -226,7 +226,13 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
       const serverDone = this.initialDoneTime()
       if (!serverDone) return
       const ms = new Date(serverDone).getTime()
-      if (!isNaN(ms)) this.doneTime.set(ms)
+      if (isNaN(ms)) return
+      // The server may only be reading this off the cluster, where a later change or crash
+      // moves it. Recording it now keeps the build's own time. A saved time stays as it is.
+      const ws = this.workspace()
+      if (untracked(this.doneTime) === null && ws.startsWith("guest-"))
+        this.workspaceService.recordGuestPhase(ws, "", true)
+      this.doneTime.set(ms)
     })
   }
 
