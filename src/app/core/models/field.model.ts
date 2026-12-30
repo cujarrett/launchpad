@@ -82,6 +82,7 @@ export function parseSchema(paramsSchema: Record<string, unknown>): FieldDef[] {
 // This is a UI-layer decision - do not add x-enumLabels to XRDs.
 const ENUM_LABEL_OVERRIDES: Record<string, Record<string, string>> = {
   size: { xs: "Extra Small", sm: "Small", md: "Medium", lg: "Large" },
+  backend: { "private-cloud": "Private cloud", "public-cloud": "Public cloud" },
 }
 
 // Fields behind the "Advanced" toggle. Each has a safe default, or needs the platform team.
@@ -194,6 +195,7 @@ const ACRONYMS = new Set([
 ])
 
 const LABEL_OVERRIDES: Record<string, string> = {
+  backend: "Runs in",
   nosqlRef: "NoSQL Database",
   sqlRef: "SQL Database",
   objectStorageRefs: "Object Storage",

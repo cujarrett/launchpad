@@ -63,6 +63,25 @@ import {
         </div>
       </div>
     }
+    @if (kind() === "Sql") {
+      <div class="row">
+        <span id="tune-cloud">Runs in</span>
+        <div class="choices" role="group" aria-labelledby="tune-cloud">
+          <button type="button" aria-pressed="true">Private cloud</button>
+          <button type="button" aria-pressed="false" aria-describedby="tune-cloud-why" disabled>
+            Public cloud
+          </button>
+        </div>
+      </div>
+      <p id="tune-cloud-why" class="more">
+        Public cloud would still be building when your 10 minutes ran out.
+      </p>
+    } @else if (kind() === "NoSql" || kind() === "ObjectStorage") {
+      <div class="row">
+        <span>Runs in</span>
+        <span>Public cloud</span>
+      </div>
+    }
     <button type="button" class="apply" [disabled]="!changed() || saving()" (click)="apply()">
       {{ saving() ? "Shipping…" : "Ship it" }}
     </button>
