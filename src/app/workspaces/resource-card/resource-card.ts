@@ -109,18 +109,6 @@ import { GuestTune } from "../guest-tune/guest-tune"
             [applied]="emitTuned"
           />
         }
-        @if (activity().length) {
-          <section class="activity">
-            <h3>Activity</h3>
-            <ol>
-              @for (a of activity(); track $index) {
-                <li>
-                  <time>{{ clock(a.at) }}</time> {{ a.text }}
-                </li>
-              }
-            </ol>
-          </section>
-        }
         <!-- In the app demo a guest uses the buttons above, so the full form is for everyone else. -->
         @if (!tunableApi() || canEdit()) {
           <div class="resource-edit">
@@ -136,6 +124,18 @@ import { GuestTune } from "../guest-tune/guest-tune"
               (requestCreate)="createKind.emit($event)"
             />
           </div>
+        }
+        @if (activity().length) {
+          <section class="activity">
+            <h3>Activity</h3>
+            <ol>
+              @for (a of activity(); track $index) {
+                <li>
+                  <time>{{ clock(a.at) }}</time> {{ a.text }}
+                </li>
+              }
+            </ol>
+          </section>
         }
       </div>
     }
