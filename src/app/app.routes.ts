@@ -1,4 +1,8 @@
-import { Routes } from "@angular/router"
+import { Routes, UrlSegment } from "@angular/router"
+
+// The name goes into API paths, so a link with "../" in it must not match.
+const isWorkspaceName = (_: unknown, [, name]: UrlSegment[]) =>
+  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name.path)
 
 export const routes: Routes = [
   {
@@ -7,6 +11,7 @@ export const routes: Routes = [
   },
   {
     path: "workspaces/:name",
+    canMatch: [isWorkspaceName],
     loadComponent: () =>
       import("./workspaces/workspace-detail/workspace-detail").then((m) => m.WorkspaceDetail),
   },
