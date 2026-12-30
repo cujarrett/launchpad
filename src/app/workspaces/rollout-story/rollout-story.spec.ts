@@ -122,7 +122,7 @@ describe("RolloutStory", () => {
   // Read from a live sandbox. Crossplane sends no message until the deployment exists.
   it("follows Entra through a workflow rollout that sends no message", () => {
     const s = mount(guestPlan("WorkflowSpace", W))
-    const base = ["Entra Application", "Entra Principal", "ServiceAccount", "PeerAuthentication"]
+    const base = ["EntraApp", "EntraGrant", "ServiceAccount", "PeerAuthentication"]
     const step = (...more: string[]) => {
       s.set({
         statusMap: {
@@ -132,8 +132,7 @@ describe("RolloutStory", () => {
       })
       return s.build().boxes["foo-api"]?.step
     }
-    expect(step()).toBe("Entra app")
-    expect(step("Entra RoleAssignment")).toBe("Temporal access")
-    expect(step("Entra RoleAssignment", "Deployment")).toBe("Deployment")
+    expect(step()).toBe("Microsoft sign-in")
+    expect(step("Deployment")).toBe("Deployment")
   })
 })

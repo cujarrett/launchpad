@@ -23,17 +23,11 @@ const KIND_S: Partial<Record<string, number>> = {
   WorkflowSpace: 1,
 }
 
-// Entra creates these one after another, and the workers start last.
+// The workers start once Entra has accepted the app and its grant.
 // made: the resource that appears when the step begins.
 const ENTRA_STEPS = [
-  { waitingOn: "Entra to register the app", made: "Entra Application", seconds: 25 },
-  { waitingOn: "Entra to create its identity", made: "Entra Principal", seconds: 24 },
-  {
-    waitingOn: "Entra to grant Temporal access",
-    made: "Entra RoleAssignment",
-    seconds: 22,
-  },
-  { waitingOn: "the workers to start", made: "Deployment", seconds: 16 },
+  { waitingOn: "Entra to let the app in to Temporal", made: "EntraApp", seconds: 11 },
+  { waitingOn: "the workers to start", made: "Deployment", seconds: 14 },
 ]
 
 export function entraSteps(status: ResourceStatus | undefined): EntraStep[] {

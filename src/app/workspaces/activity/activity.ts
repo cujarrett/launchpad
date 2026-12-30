@@ -18,8 +18,7 @@ const MADE: Partial<Record<string, string>> = {
   "AWS Table": "AWS table created",
   "AWS Bucket": "AWS bucket created",
   TemporalNamespace: "Temporal namespace created",
-  "Entra Application": "Entra app created",
-  "Entra RoleAssignment": "Temporal access granted",
+  EntraApp: "Entra app created",
 }
 
 const BINDINGS: Partial<Record<string, string>> = {

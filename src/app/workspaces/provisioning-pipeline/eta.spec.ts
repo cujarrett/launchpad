@@ -10,11 +10,9 @@ describe("entraSteps", () => {
   const statuses = (s: ResourceStatus) => entraSteps(s).map((x) => x.status)
 
   it("follows the resources as Entra makes them", () => {
-    expect(statuses(api(["Service"]))).toEqual(["pending", "pending", "pending", "pending"])
-    expect(statuses(api(["Entra Application"]))[0]).toBe("active")
-    expect(statuses(api(["Entra RoleAssignment", "Entra Principal", "Entra Application"]))).toEqual(
-      ["done", "done", "active", "pending"],
-    )
+    expect(statuses(api(["Service"]))).toEqual(["pending", "pending"])
+    expect(statuses(api(["EntraApp", "EntraGrant"]))).toEqual(["active", "pending"])
+    expect(statuses(api(["EntraApp", "EntraGrant", "Deployment"]))).toEqual(["done", "active"])
   })
 
   it("is all done once the Api is ready", () => {
@@ -25,7 +23,7 @@ describe("entraSteps", () => {
 describe("provisionSeconds", () => {
   it("takes the slowest resource", () => {
     expect(provisionSeconds([res("Spa"), res("Api"), res("NoSql")])).toBe(24)
-    expect(provisionSeconds([res("WorkflowSpace"), res("Api")])).toBe(87)
+    expect(provisionSeconds([res("WorkflowSpace"), res("Api")])).toBe(25)
   })
 
   it("gives no estimate for something unmeasured", () => {

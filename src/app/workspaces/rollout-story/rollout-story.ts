@@ -80,24 +80,18 @@ const PARTS: Partial<Record<string, Part[]>> = {
   ],
   WorkflowSpace: [
     { label: "Namespace", kinds: ["TemporalNamespace"], names: /^temporal-namespace$/ },
-    { label: "Entra role", kinds: ["Entra AppRole"], names: /^temporal-role$/ },
+    { label: "Entra role", kinds: ["EntraAppRole"], names: /^entra-temporal-role$/ },
   ],
-}
-const ENTRA_APP: Part = {
-  label: "Entra app",
-  kinds: ["Entra Application"],
-  names: /^entra-(application|principal|federated-credential)$/,
-  readyOnce: "Entra RoleAssignment",
 }
 const BINDING: Part = {
   label: "Service bindings",
   kinds: [],
   names: /^(cache|binding-secret-.*)$/,
 }
-const TEMPORAL_ACCESS: Part = {
-  label: "Temporal access",
-  kinds: ["Entra RoleAssignment"],
-  names: /^(entra-(role|grant|scope-grant)-.*|temporal-grant)$/,
+const ENTRA_ACCESS: Part = {
+  label: "Microsoft sign-in",
+  kinds: ["EntraApp", "EntraGrant"],
+  names: /^entra-(app|temporal-grant)$/,
   readyOnce: "Deployment",
 }
 
@@ -249,7 +243,7 @@ export class RolloutStory {
   private readonly files = computed(() =>
     Object.values(this.podStatusMap()).flatMap((p) => p?.initContainers ?? []),
   )
-  private readonly joinPart = computed(() => (this.workflow() ? TEMPORAL_ACCESS : BINDING))
+  private readonly joinPart = computed(() => (this.workflow() ? ENTRA_ACCESS : BINDING))
   // Ready once everything that feeds the API is ready and the API pod has its files.
   private readonly wired = computed(() => {
     if (!this.feeds().every((r) => this.statusOf(r.kind)?.ready)) return false
@@ -271,7 +265,7 @@ export class RolloutStory {
   }
 
   private steps(kind: string): { label: string; ready: boolean }[] {
-    const own = kind === "Api" && this.workflow() ? [IDENTITY, MESH, ENTRA_APP] : PARTS[kind]
+    const own = kind === "Api" && this.workflow() ? [IDENTITY, MESH] : PARTS[kind]
     const steps = (own ?? []).map((p) => ({ label: p.label, ready: this.partReady(kind, p) }))
     if (kind === "Api" && this.feeds().length) {
       steps.push({ label: this.joinPart().label, ready: this.wired() })
@@ -334,7 +328,6 @@ export class RolloutStory {
     const sqlReady = !!this.statusOf("Sql")?.ready
     const files = this.resources().length
     const commit = this.stages()[0]?.time
-    const entra = this.steps("Api").find((s) => s.label === ENTRA_APP.label)?.ready
 
     // Each headline is the work the platform took off the developer. The text says what did it.
     return [
@@ -406,16 +399,10 @@ export class RolloutStory {
         "Your work can survive a server crash",
         "Temporal saves each step, so work picks up where it stopped.",
       ),
-      apiMoment(TEMPORAL_ACCESS.label, {
-        title: "Your app is getting its permissions",
-        text: `${soFar("Api")}Temporal lets this app in and refuses every other one.`,
-        open: this.next("Api") === TEMPORAL_ACCESS.label,
-        busy: true,
-      }),
-      apiMoment(ENTRA_APP.label, {
+      apiMoment(ENTRA_ACCESS.label, {
         title: "Your app is getting its own Microsoft sign-in",
         text: `${soFar("Api")}The platform registers it, and it signs in without a password.`,
-        open: this.workflow() && !!this.statusOf("Api") && !entra,
+        open: this.next("Api") === ENTRA_ACCESS.label,
         busy: true,
       }),
       {
