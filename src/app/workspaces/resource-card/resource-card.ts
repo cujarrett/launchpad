@@ -106,6 +106,7 @@ import { GuestTune } from "../guest-tune/guest-tune"
             [workspace]="workspace()"
             [api]="api"
             [kind]="resource().kind"
+            [rolling]="rolling()"
             [applied]="tuned()"
           />
         }
@@ -155,6 +156,8 @@ export class ResourceCard {
   readonly canEdit = input<boolean>(true)
   /** The API of a guest's live app demo, which they can change while it runs. */
   readonly tunableApi = input<Resource | null>(null)
+  // A guest's change is still rolling out.
+  readonly rolling = input(false)
   // The API's own box and its stores' boxes can change it.
   protected readonly tunes = computed(() => {
     const api = this.tunableApi()

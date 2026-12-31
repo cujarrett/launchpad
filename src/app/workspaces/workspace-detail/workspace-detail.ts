@@ -296,6 +296,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   [expanded]="expandedResource() === resource.name"
                   [canEdit]="roleService.isContributor()"
                   [tunableApi]="tunableApi()"
+                  [rolling]="rollout()?.done === false"
                   (toggled)="
                     expandedResource.set(
                       expandedResource() === resource.name ? null : resource.name

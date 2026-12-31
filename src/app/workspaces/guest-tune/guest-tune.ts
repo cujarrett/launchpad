@@ -28,8 +28,8 @@ import {
   template: `
     <h3>Change it while it runs</h3>
     @if (kind() === "Api") {
-      @if (idea(); as idea) {
-        <p class="idea">{{ idea.text }} now.</p>
+      @if (idea() || inFlight()) {
+        <p class="idea">{{ idea() ? idea()?.text + " now." : "" }}</p>
       }
       <div class="row">
         <span id="tune-copies">Copies</span>
@@ -103,7 +103,9 @@ import {
       h3 {
         font-size: 1.15rem;
       }
+      /* Keeps its line while empty, so the buttons below stay put. */
       .idea {
+        min-height: 1lh;
         margin: -0.6rem 0 0;
       }
       .more {
@@ -159,6 +161,8 @@ export class GuestTune {
   // The API that changes, whichever box is open.
   readonly api = input.required<Resource>()
   readonly kind = input.required<ResourceKind>()
+  // The last change is still reaching the pods.
+  readonly rolling = input(false)
   // A function, because an output goes silent when the guest closes the panel mid-save.
   readonly applied =
     input.required<(change: { from: ApiSettings; to: ApiSettings }) => Promise<void>>()
@@ -178,7 +182,9 @@ export class GuestTune {
   })
 
   protected readonly current = computed(() => apiSettings(this.api().spec))
-  protected readonly idea = computed(() => nextIdea(this.current()))
+  protected readonly inFlight = computed(() => this.saving() || this.rolling())
+  // Waits for the last change to finish, so the guest watches it land first.
+  protected readonly idea = computed(() => (this.inFlight() ? null : nextIdea(this.current())))
   protected readonly draft = linkedSignal(() => this.current())
   protected readonly changed = computed(
     () => changedSettings(this.current(), this.draft()).length > 0,

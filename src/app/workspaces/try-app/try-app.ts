@@ -23,7 +23,12 @@ export interface News {
         </p>
       </div>
       <!-- One named tab, so a second click brings the same app back. -->
-      <a class="button" [href]="'https://' + appHost()" [target]="appTab" (click)="opened.emit()"
+      <a
+        class="button"
+        [class.quiet]="news()?.done === false"
+        [href]="'https://' + appHost()"
+        [target]="appTab"
+        (click)="opened.emit()"
         >{{ news()?.done ? "See it in your app" : "Open the app you just built" }} ↗</a
       >
     </section>
@@ -39,7 +44,9 @@ export interface News {
       animation: none;
       font-variant-numeric: tabular-nums;
     }
-    /* An open settings panel has the next thing to click, so this button steps back. */
+    /* This button steps back while a change rolls out, and while an open settings panel
+       has the next thing to click. */
+    .button.quiet,
     :host-context(.with-panel) .button {
       box-shadow: inset 0 0 0 1px var(--color-border);
       background: transparent;
