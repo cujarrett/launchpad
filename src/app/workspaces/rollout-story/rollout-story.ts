@@ -2,6 +2,9 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -103,6 +106,36 @@ export function waitingNames(message: string | undefined): string[] | null {
   return m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((n) => n.trim())
 }
 
+// One thing the platform set up for a box, and how many real objects it took.
+export interface Tile {
+  key: string
+  label: string
+  type: string
+  count: number
+}
+
+// What each kind of object gives the app, in words anyone can read. Several kinds can share a tile.
+const TILES: { label: string; type: string; kinds: RegExp }[] = [
+  { label: "Deployment", type: "app", kinds: /^(Deployment|ConfigMap)$/ },
+  { label: "PostgreSQL server", type: "data", kinds: /^(Cluster|AWS Instance)$/ },
+  { label: "Cache", type: "data", kinds: /^Cache$/ },
+  { label: "AWS table", type: "data", kinds: /^AWS Table$/ },
+  { label: "AWS bucket", type: "data", kinds: /^AWS Bucket$/ },
+  { label: "Public URL", type: "network", kinds: /^(HTTPRoute|Middleware)$/ },
+  {
+    label: "Service mesh",
+    type: "network",
+    kinds: /^(Service|Sidecar|ServiceEntry|PeerAuthentication|AuthorizationPolicy)$/,
+  },
+  { label: "Firewall rules", type: "security", kinds: /^NetworkPolicy$/ },
+  { label: "Secure identity", type: "security", kinds: /^ServiceAccount$/ },
+  { label: "Credentials", type: "security", kinds: /^Secret$/ },
+  { label: "AWS access", type: "security", kinds: /^AWS Role$/ },
+  { label: "Microsoft sign-in", type: "security", kinds: /^Entra/ },
+  { label: "Monitoring", type: "watch", kinds: /^(ServiceMonitor|ServiceTarget)$/ },
+  { label: "Temporal namespace", type: "workflow", kinds: /^TemporalNamespace$/ },
+]
+
 // What the workspace map draws on one box while a sandbox builds.
 export interface BuildBox {
   step: string
@@ -110,6 +143,7 @@ export interface BuildBox {
   time: string
   started: boolean
   ready: boolean
+  made: Tile[]
 }
 export interface Build {
   // Keyed by the name on the box.
@@ -138,6 +172,10 @@ const HOLD_MS = 4500
 // The first statuses arrive together, soon after the page opens.
 const SNAPSHOT_MS = 2000
 
+// Between one tile leaving the number and the next.
+const LAUNCH_MS = 60
+const FLIGHT_MS = 650
+
 const COUNT = ["no", "one", "two", "three", "four", "five", "six"]
 
 // Tells what the platform is doing for a sandbox while it builds, one real event at a time.
@@ -149,14 +187,23 @@ const COUNT = ["no", "one", "two", "three", "four", "five", "six"]
   template: `
     @for (m of [moment()]; track m.key) {
       <section class="moment">
-        <p class="chip">
-          @if (m.kind) {
-            <app-kind-icon [kind]="m.kind" />
-          }
-          {{ m.chip }}
-        </p>
-        <h2 role="status">{{ m.title }}</h2>
-        <p class="text">{{ m.text }}</p>
+        @if (m.key === "burst") {
+          <!-- The number climbs as tiles land, so only the line below is announced. -->
+          <h2>
+            <span class="count">{{ landed() }}</span>
+            real resources from one click
+          </h2>
+          <p class="text" role="status">{{ m.text }}</p>
+        } @else {
+          <p class="chip">
+            @if (m.kind) {
+              <app-kind-icon [kind]="m.kind" />
+            }
+            {{ m.chip }}
+          </p>
+          <h2 role="status">{{ m.title }}</h2>
+          <p class="text">{{ m.text }}</p>
+        }
       </section>
     }
   `,
@@ -200,6 +247,13 @@ const COUNT = ["no", "one", "two", "three", "four", "five", "six"]
       font-size: 1.2rem;
       font-variant-numeric: tabular-nums;
     }
+    .count {
+      display: block;
+      color: var(--color-spot);
+      font-size: 2.2em;
+      line-height: 0.9;
+      font-variant-numeric: tabular-nums;
+    }
     /* Room for a third line of text on a phone. */
     @media (max-width: 600px) {
       :host {
@@ -220,6 +274,38 @@ export class RolloutStory {
   readonly podStatusMap = input<Partial<Record<string, ResourceStatus>>>({})
   // Commit, sync, provision, connect and health check.
   readonly stages = input<{ state: NodeState; time: string }[]>([])
+
+  // Build click to now, such as 9s.
+  readonly elapsed = input<string | null>(null)
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
+  private readonly injector = inject(Injector)
+
+  // Everything the platform has made so far, read from the cluster and grouped by box.
+  // A kind with no words of its own shows its Kubernetes name.
+  private readonly made = computed(() => {
+    const made: Record<string, Tile[]> = {}
+    for (const r of this.resources()) {
+      const tiles: Tile[] = []
+      for (const kind of this.statusOf(r.kind)?.composed ?? []) {
+        const { label, type } = TILES.find((t) => t.kinds.test(kind)) ?? {
+          label: kind,
+          type: "app",
+        }
+        const same = tiles.find((t) => t.label === label)
+        if (same) same.count++
+        else tiles.push({ key: `${r.name}/${label}`, label, type, count: 1 })
+      }
+      made[r.name] = tiles.sort((a, b) => a.type.localeCompare(b.type))
+    }
+    return made
+  })
+  private readonly tiles = computed(() => Object.values(this.made()).flat())
+  private readonly total = computed(() => this.tiles().reduce((n, t) => n + t.count, 0))
+  protected readonly landed = signal(0)
+  private readonly launched = new Map<string, number>()
+  // When the newest tile appeared, measured from the click.
+  private readonly burstAt = signal("")
 
   private readonly now = signal(Date.now())
   // When this page saw each step finish. Null for steps already done when it opened.
@@ -335,6 +421,14 @@ export class RolloutStory {
 
     // Each headline is the work the platform took off the developer. The text says what did it.
     return [
+      {
+        key: "burst",
+        box: null,
+        chip: "",
+        title: "",
+        text: `Every one is live in your Kubernetes workspace${this.burstAt() && `, ${this.burstAt()} after your click`}.`,
+        open: this.total() > 0,
+      },
       // The app's container starts only after its binding files are in place.
       {
         ...apiMoment(BINDING.label, {
@@ -438,6 +532,7 @@ export class RolloutStory {
         time: status ? this.soFar(kind) : this.stageTime(),
         started: !!status,
         ready: !!status?.ready,
+        made: this.made()[name] ?? [],
       }
       boxes[name] = box
       if (kind === "Api" && (spec["cache"] as { enabled?: boolean } | undefined)?.enabled) {
@@ -445,6 +540,7 @@ export class RolloutStory {
           ...box,
           step: status ? "Starting" : box.step,
           ready: this.wired(),
+          made: [],
         }
       }
     }
@@ -469,6 +565,28 @@ export class RolloutStory {
       this.seen.set({ ...seen, ...Object.fromEntries(fresh.map((k) => [k, at])) })
     })
 
+    // Each new object restarts the hold, so the last tile gets its time on screen too.
+    let made = 0
+    effect(() => {
+      const count = this.total()
+      if (count <= made) return
+      made = count
+      // Already built when this page opened, so its tiles stay where they are.
+      if (Date.now() - opened < SNAPSHOT_MS) {
+        this.past.add("burst")
+        for (const t of this.tiles()) this.launched.set(t.key, t.count)
+        return
+      }
+      // Something made after the burst still flies in, and the current headline stays.
+      if (untracked(this.told) === "burst" || !this.past.has("burst")) {
+        this.burstAt.set(untracked(this.elapsed) ?? "")
+        this.past.add("burst")
+        this.told.set("burst")
+        this.toldAt = Date.now()
+      }
+      afterNextRender(() => this.launch(), { injector: this.injector })
+    })
+
     effect(() => {
       const now = this.now()
       const open = this.moments().filter((m) => m.open)
@@ -482,5 +600,41 @@ export class RolloutStory {
       this.toldAt = now
       this.told.set(next.key)
     })
+  }
+
+  // Sends each new tile from the big number, or the headline that replaced it, to its place in the box that owns it.
+  private launch() {
+    const from = this.host.nativeElement.querySelector(".count, h2")?.getBoundingClientRect()
+    let delay = 0
+    for (const { key, count } of this.tiles()) {
+      const before = this.launched.get(key) ?? 0
+      if (count <= before) continue
+      this.launched.set(key, count)
+      const land = () => this.landed.update((n) => n + count - before)
+      const el = document.querySelector<HTMLElement>(`[data-tile="${key}"]`)
+      if (!from || !el || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        land()
+        continue
+      }
+      const to = el.getBoundingClientRect()
+      // A map wider than the screen is drawn smaller, and so is any distance inside it.
+      const zoom = to.width / el.offsetWidth
+      const x = (from.x + from.width / 2 - to.x - to.width / 2) / zoom
+      const y = (from.y + from.height / 2 - to.y - to.height / 2) / zoom
+      el.animate(
+        [
+          { transform: `translate(${x}px, ${y}px) scale(0)` },
+          { transform: `translate(${x * 0.6}px, ${y * 0.6}px) scale(1.7)`, offset: 0.35 },
+          { transform: "none" },
+        ],
+        {
+          duration: FLIGHT_MS,
+          delay,
+          easing: "cubic-bezier(0.3, 0, 0.2, 1)",
+          fill: "backwards",
+        },
+      ).onfinish = land
+      delay += LAUNCH_MS
+    }
   }
 }

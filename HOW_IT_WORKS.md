@@ -224,6 +224,7 @@ The demo picker. It offers two demos, `Api` and `WorkflowSpace`, and emits the o
 
 The headline a sandbox shows while it builds, above the same workspace map it keeps once live.
 
+- Opens with every object the platform makes. Each one flies into the box that owns it on the map as the cluster reports it, and a number counts them. Tiles say what the objects do in plain words, such as "Service mesh", colored by type. One tile can stand for several objects, and the number counts them all. A page opened later shows the tiles without the flight.
 - Explains one real event at a time, such as the API getting its SPIFFE identity, and rings that box on the map.
 - Takes every time from that sandbox. The cluster gives start and ready times.
 - Gives the map each box's current step. An arrow is drawn once the API has its service bindings, and traffic starts at live.

@@ -78,12 +78,38 @@ describe("RolloutStory", () => {
 
   it("holds each headline long enough to read, and rings its box", () => {
     const s = mount(guestPlan("Api", W))
-    s.wait(3)
     s.set({ statusMap: api() })
+    s.wait(3)
     expect(s.title()).toBe("Writing your whole setup to Git")
     s.wait(2)
     expect(s.title()).toBe("Your app can prove who it is without a password")
     expect(s.build().told).toBe("foo-api")
+  })
+
+  it("counts every object the platform makes, then moves on", () => {
+    const s = mount(guestPlan("Api", W))
+    s.wait(3)
+    s.set({ statusMap: api(), elapsed: "9s" })
+    s.wait(0)
+    expect(s.title()).toBe("3 real resources from one click")
+    expect(s.text()).toContain("9s after your click.")
+    s.wait(3)
+    s.set({ statusMap: { ...api(), ...status("NoSql", "foo-nosql", { composed: ["AWS Table"] }) } })
+    s.wait(3)
+    expect(s.title()).toBe("4 real resources from one click")
+    s.wait(2)
+    expect(s.title()).toBe("Your app can prove who it is without a password")
+  })
+
+  it("says what the objects in each box do, and counts them", () => {
+    const s = mount(guestPlan("Api", W))
+    s.set({ statusMap: api({ composed: ["Sidecar", "Deployment", "ServiceEntry", "NewKind"] }) })
+    expect(s.build().boxes["foo-api"]?.made).toMatchObject([
+      { label: "Deployment", count: 1 },
+      { label: "NewKind", count: 1 },
+      { label: "Service mesh", count: 2 },
+    ])
+    expect(s.build().boxes["foo-sql"]?.made).toEqual([])
   })
 
   it("counts real seconds while a database starts, then gives the time it took", () => {
@@ -134,7 +160,9 @@ describe("RolloutStory", () => {
       })
       return s.build().boxes["foo-api"]?.step
     }
-    expect(step()).toBe("Microsoft sign-in")
+    expect(step("Service")).toBe("Microsoft sign-in")
+    const tiles = () => s.build().boxes["foo-api"]?.made.map((t) => t.label)
+    expect(tiles()).not.toContain("Deployment")
     expect(step("Deployment")).toBe("Deployment")
   })
 })

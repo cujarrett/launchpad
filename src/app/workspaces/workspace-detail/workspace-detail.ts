@@ -234,6 +234,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               [statusMap]="statusMap()"
               [podStatusMap]="podStatusMap()"
               [stages]="pipeline()?.stages() ?? []"
+              [elapsed]="pipeline()?.totalDuration() ?? null"
             />
           }
           <!-- The demo appears once the sandbox is ready, and is then the thing to do.

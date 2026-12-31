@@ -22,12 +22,15 @@ import {
 } from "../../core/models/workspace.model"
 import { KindIcon } from "../../core/kind-icon/kind-icon"
 import { STORE_SWITCH } from "../guest-tune/api-change"
-import { Build } from "../rollout-story/rollout-story"
+import { Build, Tile } from "../rollout-story/rollout-story"
 
 // Fixed geometry - layout is computed from data, never measured from the DOM.
 // Fits a sandbox's longest name, such as quantum-cactus-api-cache.
 const NODE_W = 212
 const NODE_H = 64
+// Boxes widen while a sandbox builds, and grow a row at a time as tiles land in them.
+const MAX_BUILD_W = 320
+const TILE_ROW = 22
 const ROW_GAP = 32
 // For a map of four or more rows, so it fits a laptop screen.
 const TIGHT_ROW_GAP = 18
@@ -108,6 +111,8 @@ interface DiagramColumn {
 interface PlacedNode extends DiagramNode {
   x: number
   y: number
+  w: number
+  h: number
 }
 
 interface PlacedEdge {
@@ -119,6 +124,13 @@ interface PlacedEdge {
   d: string
   labelX: number
   labelY: number
+}
+
+// A clear height for an arrow to cross a column at. x and w are the column's.
+interface Lane {
+  x: number
+  w: number
+  y: number
 }
 
 interface Layout {
@@ -133,7 +145,23 @@ interface Layout {
 const USER_NODE_ID = "__users__"
 
 // A box with copies draws a second edge 5px out, so arrows stop there.
-const right = (node: PlacedNode) => node.x + NODE_W + (node.replicas ? 5 : 0)
+const right = (node: PlacedNode) => node.x + node.w + (node.replicas ? 5 : 0)
+
+// Rows the tiles need in a box this wide. Widths are guessed a little high, so none spill out.
+function tileRows(tiles: Tile[], boxW: number): number {
+  const room = boxW - 26
+  let rows = tiles.length ? 1 : 0
+  let used = 0
+  for (const t of tiles) {
+    const w = t.label.length * 6.7 + 14
+    if (used && used + w > room) {
+      rows++
+      used = 0
+    }
+    used += w + 4
+  }
+  return rows
+}
 
 const colIndexOf = (columns: DiagramColumn[], id: string) =>
   columns.findIndex((c) => c.nodes.some((node) => node.id === id))
@@ -148,6 +176,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
         @if (layout(); as l) {
           <div
             class="arch-scaler"
+            [class.arch-scaler--build]="build()"
             [style.width.rem]="scaledWidth() / ROOT_PX"
             [style.height.rem]="scaledHeight() / ROOT_PX"
           >
@@ -315,6 +344,8 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   (keydown.space)="$event.preventDefault(); pick(node)"
                   [style.left.rem]="node.x / ROOT_PX"
                   [style.top.rem]="node.y / ROOT_PX"
+                  [style.width.rem]="node.w / ROOT_PX"
+                  [style.height.rem]="node.h / ROOT_PX"
                   (mouseenter)="isGuest() || hovered.set(node.id)"
                   (mouseleave)="hovered.set(null)"
                 >
@@ -348,6 +379,15 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                     </div>
                   } @else {
                     <div class="arch-node-name">{{ node.label }}</div>
+                  }
+                  @if (box?.made?.length) {
+                    <ul class="arch-tiles">
+                      @for (t of box?.made; track t.key) {
+                        <li [class]="'tile-' + t.type" [attr.data-tile]="t.key">
+                          {{ t.label }}
+                        </li>
+                      }
+                    </ul>
                   }
                 </div>
               }
@@ -682,11 +722,25 @@ export class WorkspaceArch {
     const columns = stacked ? [{ nodes: graph.columns.flatMap((c) => c.nodes) }] : graph.columns
 
     const n = columns.length
-    const spread = n > 1 ? (containerW - 2 * PAD_X - n * NODE_W) / (n - 1) : 0
+    const boxes = this.build()?.boxes
+    const grows = columns.map((c) => c.nodes.some((node) => boxes?.[node.id]))
+    const growing = grows.filter(Boolean).length
+    // What is left for the growing columns once the gaps and the other columns have their share.
+    const loopRoom = stacked ? SAME_COL_BEND + LANE_STEP * edges.length : 0
+    const room = containerW - 2 * PAD_X - loopRoom - (n - 1) * MIN_COL_GAP - (n - growing) * NODE_W
+    const buildW = Math.max(NODE_W, Math.min(MAX_BUILD_W, room / (growing || 1)))
+    const colW = grows.map((g) => (g ? buildW : NODE_W))
+    const boxesW = colW.reduce((a, b) => a + b, 0)
+    // Tiles sit close under the step, so a laptop still shows the whole map.
+    const heightOf = (node: DiagramNode, w: number) => {
+      const box = boxes?.[node.id]
+      return box?.started ? NODE_H - 14 + TILE_ROW * tileRows(box.made, w) : NODE_H
+    }
+    const spread = n > 1 ? (containerW - 2 * PAD_X - boxesW) / (n - 1) : 0
     const colGap = Math.max(MIN_COL_GAP, Math.min(MAX_COL_GAP, spread))
     // No horizontal centering offset here - .arch-scaler is margin: 0 auto and
     // clips at this width, so shifting nodes right would crop the last column.
-    const gridW = 2 * PAD_X + n * NODE_W + (n - 1) * colGap
+    const gridW = 2 * PAD_X + boxesW + (n - 1) * colGap
     // Same-column edges loop out past the right edge of their column, so the
     // canvas needs a gutter or the last column's loops get clipped away.
     const lastCol = columns.length - 1
@@ -703,8 +757,8 @@ export class WorkspaceArch {
       const crosses = isOutside(col.nodes[ri]) !== isOutside(col.nodes[ri - 1])
       return stacked && crosses ? STACK_GROUP_GAP : rowGap
     }
-    const colHeights = columns.map((c) =>
-      c.nodes.reduce((h, _, ri) => h + gapAbove(c, ri) + NODE_H, 0),
+    const colHeights = columns.map((c, ci) =>
+      c.nodes.reduce((h, node, ri) => h + gapAbove(c, ri) + heightOf(node, colW[ci]), 0),
     )
     const maxColH = Math.max(...colHeights)
     const height = PAD_TOP + maxColH + PAD_BOTTOM
@@ -712,15 +766,18 @@ export class WorkspaceArch {
     const nodes: PlacedNode[] = []
     const colOf = new Map<string, number>()
 
+    let x = PAD_X
     columns.forEach((col, ci) => {
-      const x = PAD_X + ci * (NODE_W + colGap)
+      const w = colW[ci]
       let y = PAD_TOP + (maxColH - colHeights[ci]) / 2
       col.nodes.forEach((node, ri) => {
         colOf.set(node.id, ci)
         y += gapAbove(col, ri)
-        nodes.push({ ...node, x, y })
-        y += NODE_H
+        const h = heightOf(node, w)
+        nodes.push({ ...node, x, y, w, h })
+        y += h
       })
+      x += w + colGap
     })
 
     const pos = new Map(nodes.map((node) => [node.id, node]))
@@ -759,7 +816,7 @@ export class WorkspaceArch {
         // Across the gaps it curves. Past a column it runs level, clear of the boxes there.
         const stops = [{ x: x1, y: y1 }]
         for (const lane of lanes.get(edge) ?? []) {
-          stops.push({ x: lane.x, y: lane.y }, { x: lane.x + NODE_W, y: lane.y })
+          stops.push({ x: lane.x, y: lane.y }, { x: lane.x + lane.w, y: lane.y })
         }
         stops.push({ x: x2, y: y2 })
         d = `M${x1},${y1}`
@@ -792,8 +849,8 @@ export class WorkspaceArch {
     if (inside.length > 0) {
       const minX = Math.min(...inside.map((node) => node.x)) - BOUND_PAD
       const minY = Math.min(...inside.map((node) => node.y)) - BOUND_PAD
-      const maxX = Math.max(...inside.map((node) => node.x + NODE_W)) + BOUND_PAD
-      const maxY = Math.max(...inside.map((node) => node.y + NODE_H)) + BOUND_PAD
+      const maxX = Math.max(...inside.map((node) => node.x + node.w)) + BOUND_PAD
+      const maxY = Math.max(...inside.map((node) => node.y + node.h)) + BOUND_PAD
       boundary = { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
     }
 
@@ -812,7 +869,7 @@ export class WorkspaceArch {
   private ports(
     edges: DiagramEdge[],
     pos: Map<string, PlacedNode>,
-    lanes: Map<DiagramEdge, { x: number; y: number }[]>,
+    lanes: Map<DiagramEdge, Lane[]>,
   ): Map<string, number> {
     const sides = new Map<string, { key: string; towards: number }[]>()
     edges.forEach((edge, i) => {
@@ -833,8 +890,9 @@ export class WorkspaceArch {
     })
     const ports = new Map<string, number>()
     for (const [side, ends] of sides) {
-      const middle = pos.get(side.slice(side.indexOf(" ") + 1))!.y + NODE_H / 2
-      const step = Math.min(PORT_STEP, (NODE_H - 12) / ends.length)
+      const box = pos.get(side.slice(side.indexOf(" ") + 1))!
+      const middle = box.y + box.h / 2
+      const step = Math.min(PORT_STEP, (box.h - 12) / ends.length)
       // Sorted by where they go, so arrows from one box don't cross.
       ends.sort((a, b) => a.towards - b.towards)
       ends.forEach((e, k) => ports.set(e.key, middle + (k - (ends.length - 1) / 2) * step))
@@ -849,22 +907,27 @@ export class WorkspaceArch {
     edges: DiagramEdge[],
     pos: Map<string, PlacedNode>,
     colOf: Map<string, number>,
-  ): Map<DiagramEdge, { x: number; y: number }[]> {
-    const groups = new Map<string, { edge: DiagramEdge; x: number; base: number; side: number }[]>()
+  ): Map<DiagramEdge, Lane[]> {
+    const groups = new Map<
+      string,
+      { edge: DiagramEdge; x: number; w: number; base: number; side: number }[]
+    >()
     for (const edge of edges) {
       const from = colOf.get(edge.from)
       const to = colOf.get(edge.to)
       if (from === undefined || to === undefined || to - from < 2) continue
-      const y1 = pos.get(edge.from)!.y
-      const y2 = pos.get(edge.to)!.y
+      const middle = (id: string) => pos.get(id)!.y + pos.get(id)!.h / 2
+      const y1 = middle(edge.from)
+      const y2 = middle(edge.to)
       for (let c = from + 1; c < to; c++) {
         const boxes = columns[c].nodes.map((n) => pos.get(n.id)!)
         const top = boxes[0].y
-        const bottom = boxes[boxes.length - 1].y + NODE_H
-        const direct = y1 + ((y2 - y1) * (c - from)) / (to - from) + NODE_H / 2
+        const last = boxes[boxes.length - 1]
+        const bottom = last.y + last.h
+        const direct = y1 + ((y2 - y1) * (c - from)) / (to - from)
         const options = [
           { base: bottom + LANE_GAP, side: 1 },
-          ...boxes.slice(1).map((b, i) => ({ base: (boxes[i].y + NODE_H + b.y) / 2, side: 0 })),
+          ...boxes.slice(1).map((b, i) => ({ base: (boxes[i].y + boxes[i].h + b.y) / 2, side: 0 })),
           // Above needs room, because the boundary label sits there.
           ...(top - LANE_GAP > PAD_TOP ? [{ base: top - LANE_GAP, side: -1 }] : []),
         ]
@@ -872,17 +935,20 @@ export class WorkspaceArch {
           Math.abs(b.base - direct) < Math.abs(a.base - direct) ? b : a,
         )
         const key = `${c}/${best.base}`
-        groups.set(key, [...(groups.get(key) ?? []), { edge, x: boxes[0].x, ...best }])
+        groups.set(key, [
+          ...(groups.get(key) ?? []),
+          { edge, x: boxes[0].x, w: boxes[0].w, ...best },
+        ])
       }
     }
-    const lanes = new Map<DiagramEdge, { x: number; y: number }[]>()
+    const lanes = new Map<DiagramEdge, Lane[]>()
     for (const group of groups.values()) {
       // Sorted by where they end up, so arrows in one lane don't cross.
       group.sort((a, b) => pos.get(a.edge.to)!.y - pos.get(b.edge.to)!.y)
-      group.forEach(({ edge, x, base, side }, i) => {
+      group.forEach(({ edge, x, w, base, side }, i) => {
         const shift =
           side === 1 ? i : side === -1 ? i - group.length + 1 : i - (group.length - 1) / 2
-        lanes.set(edge, [...(lanes.get(edge) ?? []), { x, y: base + shift * LANE_STEP }])
+        lanes.set(edge, [...(lanes.get(edge) ?? []), { x, w, y: base + shift * LANE_STEP }])
       })
     }
     return lanes

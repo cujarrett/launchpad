@@ -16,8 +16,8 @@
   --color-success: #22c55e;
   --color-warning: #f59e0b;
   --color-error: #ef4444;
-  /* Rings the box a sandbox build is explaining. */
-  --color-spot: #19e0e6;
+  /* The logo's color. It rings the box a sandbox build is explaining, and fills the big count. */
+  --color-spot: #6366f1;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -1298,6 +1298,77 @@ details.advanced-fields .form-fields {
 .arch-node--planned {
   border-style: dashed;
   color: var(--color-text-muted);
+}
+/* Boxes inflate as the platform fills them, and settle back once the app is live. */
+.sandbox .arch-node {
+  transition:
+    left 0.5s,
+    top 0.5s,
+    width 0.5s,
+    height 0.5s cubic-bezier(0.3, 1.3, 0.5, 1),
+    box-shadow 0.2s,
+    opacity 0.2s;
+}
+.sandbox .arch-boundary,
+.sandbox .arch-edge {
+  transition: all 0.5s;
+}
+/* Tiles fly in from the headline above the map. */
+.arch-scaler--build {
+  overflow: visible;
+}
+.arch-wrap:not(.arch-wrap--overflow):has(.arch-scaler--build) {
+  overflow: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sandbox :is(.arch-node, .arch-boundary, .arch-edge) {
+    transition: none;
+  }
+}
+.arch-tiles {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.13rem 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.arch-tiles li {
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  background: var(--tile);
+  color: var(--tile-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.333rem;
+  white-space: nowrap;
+}
+/* One flat color per type of object, sampled from Marathon's brand art.
+   Red-orange is close to the error color, so only the one workflow tile has it. */
+.arch-tiles {
+  --tile-text: #161a21;
+}
+.tile-app {
+  --tile: #c1fe04;
+}
+.tile-network {
+  --tile: #48617f;
+  --tile-text: #ffffff;
+}
+.tile-security {
+  --tile: #5200ff;
+  --tile-text: #ffffff;
+}
+.tile-data {
+  --tile: #ff15bd;
+}
+.tile-watch {
+  --tile: #f8ed33;
+}
+.tile-workflow {
+  --tile: #f24623;
 }
 .arch-node--told {
   outline: 2px solid var(--color-spot);
