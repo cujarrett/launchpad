@@ -621,7 +621,7 @@ export class DynamicForm implements OnInit {
     () => this.fields() === undefined || this.loadedValues() === null,
   )
 
-  // What the form held when it opened, so a save sends only the difference.
+  // What the form held when it opened or last saved, so a save sends only the difference.
   private before: Record<string, unknown> = {}
 
   // FormGroup derived from fields + values; memoized by computed so it's only rebuilt once
@@ -725,6 +725,7 @@ export class DynamicForm implements OnInit {
     this.saveError.set(null)
     try {
       if (this.mode() === "edit") {
+        const sent = buildParams(this.formSig().getRawValue(), this.fields() ?? [])
         await firstValueFrom(
           this.workspaceService.editResource(
             this.workspace(),
@@ -732,6 +733,7 @@ export class DynamicForm implements OnInit {
             this.changes(),
           ),
         )
+        this.before = sent
         this.created.emit()
         return
       }

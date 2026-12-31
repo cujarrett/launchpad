@@ -303,7 +303,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                   "
                   (deleted)="handleDelete($event)"
                   (saved)="onSaved(resource.name)"
-                  (tuned)="onTuned($event)"
+                  [tuned]="onTuned"
                   (createKind)="startCreateForKind($event)"
                   (previewReady)="handlePreviewReady($event)"
                 />
@@ -922,7 +922,6 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
   }
 
   async onSaved(name: string) {
-    this.expandedResource.set(null)
     this.saved.set(name)
     setTimeout(() => this.saved.set(""), 8000)
     await this.loadResources()
@@ -961,16 +960,12 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     if (resource) this.openSettings(resource)
   }
 
-  async onTuned({ from, to }: { from: ApiSettings; to: ApiSettings }) {
-    this.expandedResource.set(null)
+  // The settings stay open, so the guest can watch the change and try another.
+  protected readonly onTuned = async ({ from, to }: { from: ApiSettings; to: ApiSettings }) => {
     this.changeSeconds.set(null)
     const source = this.tunableApi()?.name
     if (source) this.addActivity([{ source, at: Date.now(), text: changeTitle(from, to, null) }])
     this.change.set({ from, to, oldPods: this.apiPods().map((p) => p.name), at: Date.now() })
-    // On a phone the news is above the map, so the page moves up to it.
-    const news = this.host.nativeElement.querySelector<HTMLElement>("app-try-app .stage")
-    news?.focus({ preventScroll: true })
-    news?.scrollIntoView({ block: "nearest" })
     await this.loadResources().catch(() => {})
   }
 

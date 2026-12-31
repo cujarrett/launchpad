@@ -12,8 +12,7 @@ export interface News {
   selector: "app-try-app",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- Takes focus after a change is sent, because the panel that had it closes. -->
-    <section class="stage idle" tabindex="-1">
+    <section class="stage idle">
       <div role="status">
         <h2>{{ news()?.title ?? headline() }}</h2>
         <p class="lead">
@@ -38,7 +37,6 @@ export interface News {
       border-color: transparent;
       background: none;
       animation: none;
-      scroll-margin-top: 5rem;
       font-variant-numeric: tabular-nums;
     }
     /* An open settings panel has the next thing to click, so this button steps back. */

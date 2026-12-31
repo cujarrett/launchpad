@@ -160,7 +160,8 @@ export class GuestTune {
   readonly api = input.required<Resource>()
   readonly kind = input.required<ResourceKind>()
   // A function, because an output goes silent when the guest closes the panel mid-save.
-  readonly applied = input.required<(change: { from: ApiSettings; to: ApiSettings }) => void>()
+  readonly applied =
+    input.required<(change: { from: ApiSettings; to: ApiSettings }) => Promise<void>>()
 
   private readonly workspaceService = inject(WorkspaceService)
 
@@ -198,7 +199,8 @@ export class GuestTune {
       await firstValueFrom(
         this.workspaceService.patchGuestApi(this.workspace(), this.api().name, to),
       )
-      this.applied()({ from, to })
+      // The button stays off until the new settings are in, so nothing ships twice.
+      await this.applied()({ from, to })
     } catch (err: unknown) {
       this.error.set(httpErrorMessage(err, "Could not save the change."))
     } finally {

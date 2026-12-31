@@ -106,7 +106,7 @@ import { GuestTune } from "../guest-tune/guest-tune"
             [workspace]="workspace()"
             [api]="api"
             [kind]="resource().kind"
-            [applied]="emitTuned"
+            [applied]="tuned()"
           />
         }
         <!-- In the app demo a guest uses the buttons above, so the full form is for everyone else. -->
@@ -171,9 +171,9 @@ export class ResourceCard {
   readonly toggled = output<void>()
   readonly deleted = output<string>()
   readonly saved = output<void>()
-  readonly tuned = output<{ from: ApiSettings; to: ApiSettings }>()
-  protected readonly emitTuned = (change: { from: ApiSettings; to: ApiSettings }) =>
-    this.tuned.emit(change)
+  /** Runs after a guest's change is saved, and finishes once the new settings are loaded. */
+  readonly tuned =
+    input.required<(change: { from: ApiSettings; to: ApiSettings }) => Promise<void>>()
   readonly createKind = output<ResourceKind>()
   readonly previewReady = output<string>()
 

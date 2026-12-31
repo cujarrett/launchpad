@@ -97,6 +97,25 @@ describe("DynamicForm editing", () => {
     expect(editResource).toHaveBeenCalledWith("foo", "foo-api", { port: 2 })
   })
 
+  it("stays open after a save, and sends only the next change", async () => {
+    const { f, el, save, editResource } = await open({ image: "bar" })
+    const increase = () => {
+      el.querySelector<HTMLButtonElement>('[aria-label="Increase Port"]')!.click()
+      f.detectChanges()
+    }
+    increase()
+    save()!.click()
+    await f.whenStable()
+    f.detectChanges()
+    expect(save()!.disabled).toBe(true)
+    const list = [...el.querySelectorAll("select")].find((x) => x.options.length === 5)!
+    list.selectedIndex = 2
+    list.dispatchEvent(new Event("change"))
+    f.detectChanges()
+    save()!.click()
+    expect(editResource).toHaveBeenLastCalledWith("foo", "foo-api", { replicas: 3 })
+  })
+
   it("offers no Save when the API accepts no changes", async () => {
     const { save } = await open({ image: "bar" }, false)
     expect(save()).toBeUndefined()
