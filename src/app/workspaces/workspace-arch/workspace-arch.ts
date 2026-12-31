@@ -336,7 +336,6 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   [class.arch-node--many]="node.replicas"
                   [class.arch-node--open]="node.id === open()"
                   [class.arch-node--planned]="box && !box.started"
-                  [class.arch-node--told]="build() && node.id === build()?.told"
                   [attr.role]="node.resource && !build() ? 'button' : null"
                   [attr.tabindex]="node.resource && !build() ? 0 : null"
                   (click)="pick(node)"
@@ -375,11 +374,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   </div>
                   @if (box) {
                     <div class="arch-node-step">
-                      @if (box.ready) {
-                        Ready
-                      } @else {
-                        {{ box.step }} <span>{{ box.time }}</span>
-                      }
+                      {{ box.ready ? "Ready" : box.step }}
                     </div>
                   } @else {
                     <div class="arch-node-name">{{ node.label }}</div>

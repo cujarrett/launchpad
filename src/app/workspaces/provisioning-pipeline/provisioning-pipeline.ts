@@ -14,11 +14,6 @@ import { Resource, ResourceStatus, statusKey } from "../../core/models/workspace
 import { WorkspaceService } from "../../core/services/workspace.service"
 import { COMMIT_S, HEALTH_S, SYNC_S, entraSteps, provisionSeconds } from "./eta"
 
-export type NodeState = "done" | "active" | "pending"
-
-// Commit, sync, provision, connect and health check.
-const STAGES = 5
-
 // Names for what a late rollout is waiting on.
 const KIND_LABEL: Partial<Record<string, string>> = {
   Api: "API",
@@ -158,7 +153,8 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
       if (phase < 0 || phase === 5 || this.doneTime() !== null) return
       this.phaseTimes.update((t) => {
         if (t[phase] !== undefined) return t
-        const updated = { ...t, [phase]: Date.now() }
+        // The server keeps whole seconds. Matching it here stops the clock jumping when its time loads.
+        const updated = { ...t, [phase]: Math.floor(Date.now() / 1000) * 1000 }
         this.persistLocal(updated)
         const ws = this.workspace()
         if (ws.startsWith("guest-")) this.workspaceService.recordGuestPhase(ws, String(phase))
@@ -243,31 +239,12 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     // are only persisted server-side for guest workspaces, so for everything else there is
     // nothing to fall back on and every duration would read 0s.
     this.joinedAfterCompletion.set(this.isDone())
-    this.ticker = setInterval(() => this.now.set(Date.now()), 1000)
+    // Checks often, so each second shows on time. A 1s timer drifts, and then skips one.
+    this.ticker = setInterval(() => this.now.set(Date.now()), 100)
   }
 
   ngOnDestroy(): void {
     clearInterval(this.ticker)
-  }
-
-  // Duration string for a phase. Reads signals so it must be called from a computed.
-  private dur(phase: number): string {
-    if (!this.hasRealTiming()) return ""
-    const times = this.phaseTimes()
-    const start = times[phase]
-    if (start === undefined) return ""
-    // Phases can be skipped on page load (e.g. page opened mid-provisioning means
-    // phase 1 is never recorded). Scan forward for the nearest recorded phase time
-    // so completed rows don't tick up indefinitely.
-    let nextStart: number | undefined
-    for (let p = phase + 1; p <= 4; p++) {
-      if (times[p] !== undefined) {
-        nextStart = times[p]
-        break
-      }
-    }
-    const end = nextStart ?? this.doneTime() ?? this.now()
-    return fmt(Math.max(0, end - start))
   }
 
   // A sandbox's real start arrives with its details. Until then any total would be a guess.
@@ -315,24 +292,6 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     return !this.joinedAfterCompletion()
   })
 
-  protected readonly pipelineStates = computed<NodeState[]>(() => {
-    const phase = this.phaseIdx()
-    const committed = this.phaseTimes()[0] !== undefined
-    // Map phase to active node index; -1 = all done
-    let active: number
-    if (phase === 5) active = -1
-    else if (phase >= 0) active = phase
-    else if (committed)
-      active = 1 // after commit, before resources appear = syncing
-    else active = 0
-    return Array.from({ length: STAGES }, (_, i) => {
-      if (active === -1) return "done"
-      if (i < active) return "done"
-      if (i === active) return "active"
-      return "pending"
-    })
-  })
-
   readonly totalDuration = computed(() => {
     if (!this.hasRealTiming() || !this.startKnown()) return null
     const times = this.phaseTimes()
@@ -351,14 +310,6 @@ export class ProvisioningPipeline implements OnInit, OnDestroy {
     if (end < earliest) return null
     return fmt(end - earliest)
   })
-
-  // Commit, sync, provision, connect and health check, each with how long it took so far.
-  readonly stages = computed(() =>
-    this.pipelineStates().map((state, i) => ({
-      state: this.isDone() ? ("done" as const) : state,
-      time: state === "pending" ? "" : this.dur(i),
-    })),
-  )
 
   // Names the late part a rollout is waiting for. Empty when on time.
   readonly waiting = computed(() => {

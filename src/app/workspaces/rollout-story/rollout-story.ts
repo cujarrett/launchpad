@@ -13,14 +13,11 @@ import {
   untracked,
 } from "@angular/core"
 import {
-  RESOURCE_KIND_LABELS,
   Resource,
   ResourceKind,
   ResourceStatus,
   statusKey,
 } from "../../core/models/workspace.model"
-import { KindIcon } from "../../core/kind-icon/kind-icon"
-import { NodeState, fmt } from "../provisioning-pipeline/provisioning-pipeline"
 
 interface Part {
   label: string
@@ -83,7 +80,7 @@ const PARTS: Partial<Record<string, Part[]>> = {
   ],
   WorkflowSpace: [
     { label: "Namespace", kinds: ["TemporalNamespace"], names: /^temporal-namespace$/ },
-    { label: "Entra role", kinds: ["EntraAppRole"], names: /^entra-temporal-role$/ },
+    { label: "Temporal access", kinds: ["EntraAppRole"], names: /^entra-temporal-role$/ },
   ],
 }
 const BINDING: Part = {
@@ -131,6 +128,7 @@ const TILES: { label: string; type: string; kinds: RegExp }[] = [
   { label: "Secure identity", type: "security", kinds: /^ServiceAccount$/ },
   { label: "Credentials", type: "security", kinds: /^Secret$/ },
   { label: "AWS access", type: "security", kinds: /^AWS Role$/ },
+  { label: "Temporal access", type: "security", kinds: /^EntraAppRole$/ },
   { label: "Microsoft sign-in", type: "security", kinds: /^Entra/ },
   { label: "Monitoring", type: "watch", kinds: /^(ServiceMonitor|ServiceTarget)$/ },
   { label: "Temporal namespace", type: "workflow", kinds: /^TemporalNamespace$/ },
@@ -139,8 +137,6 @@ const TILES: { label: string; type: string; kinds: RegExp }[] = [
 // What the workspace map draws on one box while a sandbox builds.
 export interface BuildBox {
   step: string
-  // How long the box has been building, or how long Git has taken before it starts.
-  time: string
   started: boolean
   ready: boolean
   made: Tile[]
@@ -148,27 +144,10 @@ export interface BuildBox {
 export interface Build {
   // Keyed by the name on the box.
   boxes: Partial<Record<string, BuildBox>>
-  // The box the headline is about.
-  told: string | null
   // The API has the details and credentials for everything it connects to.
   wired: boolean
 }
 
-interface Moment {
-  key: string
-  box: string | null
-  kind?: ResourceKind
-  chip: string
-  title: string
-  text: string
-  // It has happened, or is happening now.
-  open: boolean
-  // Still going, so it can be shown again when nothing newer has happened.
-  busy?: boolean
-}
-
-// Long enough to read a headline and two short sentences.
-const HOLD_MS = 4500
 // The first statuses arrive together, soon after the page opens.
 const SNAPSHOT_MS = 2000
 
@@ -176,93 +155,131 @@ const SNAPSHOT_MS = 2000
 const LAUNCH_MS = 60
 const FLIGHT_MS = 650
 
-const COUNT = ["no", "one", "two", "three", "four", "five", "six"]
+// What the headline says while each box builds, and once it is ready.
+// Listed in the order they usually finish, so the headline names what the build waits on.
+const WORK: { kind: ResourceKind; doing: string; done: string }[] = [
+  {
+    kind: "WorkflowSpace",
+    doing: "Creating your Temporal namespace",
+    done: "Your Temporal namespace is ready",
+  },
+  {
+    kind: "ObjectStorage",
+    doing: "Creating your cloud storage",
+    done: "Your cloud storage is ready",
+  },
+  { kind: "Spa", doing: "Starting your website", done: "Your website is running" },
+  {
+    kind: "Sql",
+    doing: "Starting your PostgreSQL database",
+    done: "Your PostgreSQL database is ready",
+  },
+  { kind: "Api", doing: "Starting your API", done: "Your API is running" },
+  {
+    kind: "NoSql",
+    doing: "Creating your DynamoDB table",
+    done: "Your DynamoDB table is ready",
+  },
+]
+// Every headline stays at least this long. Several boxes can finish within a second,
+// and then only the newest is told.
+const HOLD_MS = 3000
 
-// Tells what the platform is doing for a sandbox while it builds, one real event at a time.
+// The headline while a sandbox builds, over one line of live numbers from the cluster.
+// It changes only when the cluster reports something.
 // The workspace map reads `build` to draw the same moment.
 @Component({
   selector: "app-rollout-story",
-  imports: [KindIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @for (m of [moment()]; track m.key) {
-      <section class="moment">
-        @if (m.key === "burst") {
-          <!-- The number climbs as tiles land, so only the line below is announced. -->
-          <h2>
-            <span class="count">{{ landed() }}</span>
-            real resources from one click
-          </h2>
-          <p class="text" role="status">{{ m.text }}</p>
-        } @else {
-          <p class="chip">
-            @if (m.kind) {
-              <app-kind-icon [kind]="m.kind" />
-            }
-            {{ m.chip }}
-          </p>
-          <h2 role="status">{{ m.title }}</h2>
-          <p class="text">{{ m.text }}</p>
-        }
-      </section>
-    }
+    <div class="title" role="status">
+      @for (title of [shown() || work()]; track title) {
+        <h2>{{ title }}</h2>
+      }
+    </div>
+    <!-- The numbers change every second, so they are not announced. -->
+    <ul class="numbers">
+      <li class="clock">
+        <b>{{ elapsed() }}</b>
+      </li>
+      <li>
+        <b class="count">{{ landed() }}</b> real resources
+      </li>
+      <li>
+        <b>{{ ready() }}</b> of {{ boxCount() }} ready
+      </li>
+    </ul>
   `,
   styles: `
     :host {
-      display: grid;
-      place-items: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.7rem;
       /* The same height as the finished demo's headline, so the map below stays put. */
       min-height: 14rem;
       text-align: center;
     }
-    .moment {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.7rem;
-      animation: show 0.3s ease-out;
-    }
-    @keyframes show {
-      from {
-        opacity: 0;
-      }
-    }
-    /* The same outline as the box on the map that this moment is about. */
-    .chip {
-      display: flex;
-      align-items: center;
-      gap: 0.45rem;
-      padding: 0.15rem 0.8rem;
-      border: 2px solid var(--color-spot);
-      border-radius: 99px;
-      font-weight: 600;
-    }
     h2 {
+      animation: rise 0.3s ease-out;
       font-size: clamp(1.7rem, 5vw, 2.9rem);
       font-weight: 700;
       line-height: 1.1;
       letter-spacing: -0.03em;
     }
-    .text {
-      font-size: 1.2rem;
-      font-variant-numeric: tabular-nums;
+    @keyframes rise {
+      from {
+        opacity: 0;
+        transform: translateY(0.5rem);
+      }
     }
-    .count {
-      display: block;
-      color: var(--color-spot);
-      font-size: 2.2em;
-      line-height: 0.9;
-      font-variant-numeric: tabular-nums;
-    }
-    /* Room for a third line of text on a phone. */
-    @media (max-width: 600px) {
-      :host {
-        min-height: 16rem;
+    /* Long titles wrap here. Room for two lines keeps the numbers still. */
+    @media (max-width: 900px) {
+      .title {
+        display: grid;
+        place-items: end center;
+        min-height: calc(2.2 * clamp(1.7rem, 5vw, 2.9rem));
       }
     }
     @media (prefers-reduced-motion: reduce) {
-      .moment {
+      h2 {
         animation: none;
+      }
+    }
+    /* The clock and the count keep a fixed width, so nothing moves as numbers change. */
+    .numbers {
+      display: flex;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: clamp(1.05rem, 2.5vw, 1.4rem);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      color: var(--color-text-muted);
+    }
+    /* Past a minute it needs more room, and takes it on the left. */
+    .clock {
+      display: flex;
+      justify-content: flex-end;
+      width: 3ch;
+    }
+    .count {
+      display: inline-block;
+      min-width: 2ch;
+      text-align: right;
+    }
+    .numbers li + li::before {
+      content: "·";
+      margin-inline: 0.6rem;
+    }
+    .numbers b {
+      color: var(--color-text);
+    }
+    /* A phone shows less at once, so the map starts higher. */
+    @media (max-width: 600px) {
+      :host {
+        min-height: 9rem;
       }
     }
   `,
@@ -272,8 +289,8 @@ export class RolloutStory {
   readonly statusMap = input.required<Partial<Record<string, ResourceStatus>>>()
   // Launchpad API reports each binding file as the API pod receives it.
   readonly podStatusMap = input<Partial<Record<string, ResourceStatus>>>({})
-  // Commit, sync, provision, connect and health check.
-  readonly stages = input<{ state: NodeState; time: string }[]>([])
+  // The files are in Git.
+  readonly saved = input(false)
 
   // Build click to now, such as 9s.
   readonly elapsed = input<string | null>(null)
@@ -301,18 +318,9 @@ export class RolloutStory {
     return made
   })
   private readonly tiles = computed(() => Object.values(this.made()).flat())
-  private readonly total = computed(() => this.tiles().reduce((n, t) => n + t.count, 0))
+  protected readonly total = computed(() => this.tiles().reduce((n, t) => n + t.count, 0))
   protected readonly landed = signal(0)
   private readonly launched = new Map<string, number>()
-  // When the newest tile appeared, measured from the click.
-  private readonly burstAt = signal("")
-
-  private readonly now = signal(Date.now())
-  // When this page saw each step finish. Null for steps already done when it opened.
-  private readonly seen = signal<Partial<Record<string, number | null>>>({})
-  private readonly told = signal("git")
-  private readonly past = new Set(["git"])
-  private toldAt = Date.now()
 
   private readonly find = (kind: string) => this.resources().find((r) => r.kind === kind)
   private readonly statusOf = (kind: string) => {
@@ -320,11 +328,6 @@ export class RolloutStory {
     return r && this.statusMap()[statusKey(r.kind, r.name)]
   }
   private readonly workflow = computed(() => !!this.find("WorkflowSpace"))
-  private readonly saved = computed(() => this.stages()[0]?.state === "done")
-  // The commit, then the sync, runs before any box has a clock of its own.
-  private readonly stageTime = computed(
-    () => this.stages().find((s) => s.state === "active")?.time ?? "",
-  )
 
   // Everything but the website feeds the API.
   private readonly feeds = computed(() =>
@@ -368,157 +371,6 @@ export class RolloutStory {
   private readonly next = (kind: string) =>
     this.statusOf(kind) ? this.steps(kind).find((s) => !s.ready)?.label : undefined
 
-  // Both times come from the cluster, so they are right even for a page opened late.
-  private start(kind: string) {
-    return Date.parse(this.statusOf(kind)?.changedAt ?? "")
-  }
-  private took(kind: string, end = Date.parse(this.statusOf(kind)?.readyAt ?? "")): string {
-    const ms = end - this.start(kind)
-    if (isNaN(ms)) return ""
-    return ms < 1000 ? "less than 1s" : fmt(ms)
-  }
-  private soFar(kind: string): string {
-    const start = this.start(kind)
-    return isNaN(start) ? "" : fmt(this.now() - start)
-  }
-
-  // The first one that is open and not yet told is told next.
-  private readonly moments = computed<Moment[]>(() => {
-    const api = this.find("Api")?.name ?? ""
-    const site = this.find("Spa")
-    const took = (kind: string) => {
-      const time = this.took(kind)
-      return time && `It took ${time}. `
-    }
-    const soFar = (kind: string) => {
-      const time = this.soFar(kind)
-      return time && `${time} so far. `
-    }
-    const apiMoment = (label: string, m: Omit<Moment, "key" | "box" | "kind" | "chip">) => ({
-      key: label,
-      box: api,
-      kind: "Api" as const,
-      chip: label,
-      ...m,
-    })
-    const made = (kind: ResourceKind, title: string, text: string): Moment => ({
-      key: kind,
-      box: this.find(kind)?.name ?? null,
-      kind,
-      chip: RESOURCE_KIND_LABELS[kind],
-      title,
-      text: took(kind) + text,
-      open: !!this.statusOf(kind)?.ready,
-    })
-
-    const bindings = new Set(this.files().map((f) => f.binding)).size
-    const issued = this.seen()[`Api/${IDENTITY.label}`]
-    const issuedIn = issued ? this.took("Api", issued) : ""
-    const stores = this.feeds().filter((r) => this.statusOf(r.kind)?.ready).length
-    const sqlReady = !!this.statusOf("Sql")?.ready
-    const files = this.resources().length
-    const commit = this.stages()[0]?.time
-
-    // Each headline is the work the platform took off the developer. The text says what did it.
-    return [
-      {
-        key: "burst",
-        box: null,
-        chip: "",
-        title: "",
-        text: `Every one is live in your Kubernetes workspace${this.burstAt() && `, ${this.burstAt()} after your click`}.`,
-        open: this.total() > 0,
-      },
-      // The app's container starts only after its binding files are in place.
-      {
-        ...apiMoment(BINDING.label, {
-          title: "Your app is connected before it starts",
-          text: `${
-            bindings > 1 ? `${COUNT[bindings] ?? bindings} service bindings` : "Service bindings"
-          } supplied the connection details and credentials, so everything works together out of the box.`.replace(
-            /^./,
-            (c) => c.toUpperCase(),
-          ),
-          open: !this.workflow() && this.feeds().length > 0 && this.wired(),
-        }),
-        key: "wired",
-      },
-      apiMoment(DEPLOYMENT.label, {
-        title: "Your code is starting on Kubernetes",
-        text: "If the app crashes, Kubernetes restarts it.",
-        open: this.next("Api") === DEPLOYMENT.label,
-        busy: true,
-      }),
-      apiMoment(IDENTITY.label, {
-        title: "Your app can prove who it is without a password",
-        text: `SPIFFE gave ${api} its own signed identity${issuedIn && ` in ${issuedIn}`}.`,
-        open: this.partReady("Api", IDENTITY),
-      }),
-      apiMoment(BINDING.label, {
-        title: "Your app's connections are wiring themselves",
-        text: `${stores} of ${this.feeds().length} data stores ready. Service bindings hand over the details and credentials before the app starts.`,
-        open: this.next("Api") === BINDING.label,
-        busy: true,
-      }),
-      {
-        key: URL.label,
-        box: site?.name ?? null,
-        kind: "Spa",
-        chip: URL.label,
-        title: "Your public address came with HTTPS",
-        text: `Your site's address is ${site?.spec["host"]}.`,
-        open: !!site && this.partReady("Spa", URL),
-      },
-      {
-        ...made(
-          "Sql",
-          "Your own PostgreSQL database",
-          "CloudNativePG sets up the server, storage and certificates.",
-        ),
-        ...(!sqlReady && {
-          text: `Starting now. ${soFar("Sql")}CloudNativePG sets up the server, storage and certificates.`,
-          open: !!this.statusOf("Sql"),
-          busy: true,
-        }),
-      },
-      apiMoment(MESH.label, {
-        title: "Every call between your apps is encrypted",
-        text: "The service mesh is configured. It also refuses callers you didn't allow.",
-        open: this.partReady("Api", MESH),
-      }),
-      made("ObjectStorage", "Cloud storage without an access key", "The bucket is in AWS."),
-      made(
-        "NoSql",
-        "Your own DynamoDB table",
-        "Your app reaches its own data and nothing else in AWS.",
-      ),
-      made(
-        "WorkflowSpace",
-        "Your work can survive a server crash",
-        "Temporal saves each step, so work picks up where it stopped.",
-      ),
-      apiMoment(ENTRA_ACCESS.label, {
-        title: "Your app is getting its own Microsoft sign-in",
-        text: `${soFar("Api")}The platform registers it, and it signs in without a password.`,
-        open: this.next("Api") === ENTRA_ACCESS.label,
-        busy: true,
-      }),
-      {
-        key: "git",
-        box: null,
-        chip: "Git",
-        title: this.saved()
-          ? "One click put your whole setup in Git"
-          : "Writing your whole setup to Git",
-        text: `${commit ? (this.saved() ? `Saved in ${commit}. ` : `${commit} so far. `) : ""}The platform builds what the ${COUNT[files] ?? files} files describe.`,
-        open: true,
-      },
-    ]
-  })
-  protected readonly moment = computed(
-    () => this.moments().find((m) => m.key === this.told()) ?? this.moments().at(-1)!,
-  )
-
   readonly build = computed<Build>(() => {
     const boxes: Build["boxes"] = {}
     for (const { kind, name, spec } of this.resources()) {
@@ -529,7 +381,6 @@ export class RolloutStory {
           : this.saved()
             ? "Applying"
             : "Waiting for Git",
-        time: status ? this.soFar(kind) : this.stageTime(),
         started: !!status,
         ready: !!status?.ready,
         made: this.made()[name] ?? [],
@@ -544,28 +395,69 @@ export class RolloutStory {
         }
       }
     }
-    return { boxes, told: this.moment().box, wired: this.wired() }
+    return { boxes, wired: this.wired() }
   })
+  protected readonly boxCount = computed(() => Object.keys(this.build().boxes).length)
+  protected readonly ready = computed(
+    () => Object.values(this.build().boxes).filter((b) => b?.ready).length,
+  )
+
+  // What the build is waiting on right now.
+  private readonly left = computed(() =>
+    WORK.filter((w) => this.find(w.kind) && !this.statusOf(w.kind)?.ready),
+  )
+  protected readonly work = computed(() => {
+    if (!this.saved()) return "Writing your setup to Git"
+    if (!this.resources().some((r) => this.statusOf(r.kind))) return "Sending it to Kubernetes"
+    const work = this.left()[0]
+    if (!work) return "Checking your public address"
+    if (work.kind === "Api" && this.next("Api") === this.joinPart().label) {
+      return this.workflow()
+        ? "Getting your app its own Microsoft sign-in"
+        : "Connecting your app to its data"
+    }
+    return work.doing
+  })
+
+  // The headline on screen, which can trail the cluster by up to HOLD_MS.
+  protected readonly shown = signal("")
+  private shownAt = 0
+  private news = ""
+  private timer?: ReturnType<typeof setTimeout>
+
+  private tell() {
+    clearTimeout(this.timer)
+    const wait = this.shownAt + HOLD_MS - Date.now()
+    if (wait <= 0) {
+      const next = this.news || this.work()
+      if (next !== this.shown()) this.shownAt = Date.now()
+      this.shown.set(next)
+      // After the news, the headline goes back to the work.
+      if (!this.news) return
+      this.news = ""
+    }
+    this.timer = setTimeout(() => this.tell(), Math.max(wait, 0) || HOLD_MS)
+  }
 
   constructor() {
     const opened = Date.now()
-    const timer = setInterval(() => this.now.set(Date.now()), 500)
-    inject(DestroyRef).onDestroy(() => clearInterval(timer))
 
+    const told = new Set<string>()
     effect(() => {
-      const done = this.resources().flatMap((r) =>
-        this.steps(r.kind)
-          .filter((s) => s.ready)
-          .map((s) => `${r.kind}/${s.label}`),
-      )
-      const seen = untracked(this.seen)
-      const fresh = done.filter((k) => seen[k] === undefined)
-      if (!fresh.length) return
-      const at = Date.now() - opened < SNAPSHOT_MS ? null : Date.now()
-      this.seen.set({ ...seen, ...Object.fromEntries(fresh.map((k) => [k, at])) })
+      this.work()
+      const left = this.left()
+      const fresh = WORK.filter((w) => this.statusOf(w.kind)?.ready && !told.has(w.kind))
+      for (const w of fresh) told.add(w.kind)
+      // Already finished when this page opened, so it isn't news.
+      if (fresh.length && Date.now() - opened >= SNAPSHOT_MS) {
+        // The last box to finish is followed at once by the live headline, so this one waits.
+        if (left.length) this.news = fresh.at(-1)!.done
+        else this.shownAt = Date.now()
+      }
+      untracked(() => this.tell())
     })
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer))
 
-    // Each new object restarts the hold, so the last tile gets its time on screen too.
     let made = 0
     effect(() => {
       const count = this.total()
@@ -573,38 +465,17 @@ export class RolloutStory {
       made = count
       // Already built when this page opened, so its tiles stay where they are.
       if (Date.now() - opened < SNAPSHOT_MS) {
-        this.past.add("burst")
         for (const t of this.tiles()) this.launched.set(t.key, t.count)
+        this.landed.set(count)
         return
-      }
-      // Something made after the burst still flies in, and the current headline stays.
-      if (untracked(this.told) === "burst" || !this.past.has("burst")) {
-        this.burstAt.set(untracked(this.elapsed) ?? "")
-        this.past.add("burst")
-        this.told.set("burst")
-        this.toldAt = Date.now()
       }
       afterNextRender(() => this.launch(), { injector: this.injector })
     })
-
-    effect(() => {
-      const now = this.now()
-      const open = this.moments().filter((m) => m.open)
-      if (now - this.toldAt < HOLD_MS) return
-      const next =
-        open.find((m) => !this.past.has(m.key)) ??
-        // Nothing new, so go back to something still under way.
-        (untracked(this.moment).busy ? undefined : open.find((m) => m.busy))
-      if (!next) return
-      this.past.add(next.key)
-      this.toldAt = now
-      this.told.set(next.key)
-    })
   }
 
-  // Sends each new tile from the big number, or the headline that replaced it, to its place in the box that owns it.
+  // Sends each new tile from the count to its place in the box that owns it.
   private launch() {
-    const from = this.host.nativeElement.querySelector(".count, h2")?.getBoundingClientRect()
+    const from = this.host.nativeElement.querySelector(".count")?.getBoundingClientRect()
     let delay = 0
     for (const { key, count } of this.tiles()) {
       const before = this.launched.get(key) ?? 0

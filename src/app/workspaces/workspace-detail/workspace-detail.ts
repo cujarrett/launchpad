@@ -233,7 +233,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
               [resources]="shown()"
               [statusMap]="statusMap()"
               [podStatusMap]="podStatusMap()"
-              [stages]="pipeline()?.stages() ?? []"
+              [saved]="commitPlan().length === 0"
               [elapsed]="pipeline()?.totalDuration() ?? null"
             />
           }
@@ -276,7 +276,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
                 />
                 <p class="map-hint">
                   @if (pipelineActive()) {
-                    {{ pipeline()?.waiting() || progress() }}
+                    {{ pipeline()?.waiting() }}
                   } @else {
                     Pick a box to
                     {{ roleService.isContributor() || tunableApi() ? "change" : "see" }} its
@@ -472,6 +472,7 @@ const PLATFORM_KIND_DESC: Record<ResourceKind, string> = {
         margin-top: -0.25rem;
       }
       .map-hint {
+        min-height: 1lh;
         margin: -1rem 0 0;
         font-size: 0.9rem;
         text-align: center;
@@ -571,12 +572,6 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
       ...planned.flatMap((p) => made.find((r) => r.name === p.name) ?? (building ? p : [])),
       ...made.filter((r) => !planned.some((p) => p.name === r.name)),
     ]
-  })
-  protected readonly progress = computed(() => {
-    const boxes = Object.values(this.story()?.build().boxes ?? {})
-    const time = this.pipeline()?.totalDuration()
-    const ready = `${boxes.filter((b) => b?.ready).length} of ${boxes.length} ready.`
-    return time ? `Going live: ${time} so far, ${ready}` : ready
   })
   protected readonly expandedResource = signal<string | null>(null)
   // The resource just saved, so the page can say so.
@@ -767,7 +762,9 @@ export class WorkspaceDetail implements OnInit, OnDestroy {
     if (this.isGuest()) {
       this.tickInterval = setInterval(() => this.tick.set(this.tick() + 1), 1000)
       // Optimistic expiry - off by the create round trip until the server's value lands.
-      if (fresh) this.guestExpiresAt.set(new Date(Date.now() + GUEST_TTL_MS).toISOString())
+      // Whole seconds, like the server's own expiry.
+      const clicked = Math.floor(Date.now() / 1000) * 1000
+      if (fresh) this.guestExpiresAt.set(new Date(clicked + GUEST_TTL_MS).toISOString())
       // Not awaited - the countdown must never gate rendering.
       void this.loadGuestMeta(workspaceName)
       if (!fresh) {

@@ -1354,19 +1354,9 @@ details.advanced-fields .form-fields {
   line-height: 1.333rem;
   white-space: nowrap;
 }
-.arch-node--told {
-  outline: 2px solid var(--color-spot);
-  outline-offset: -1px;
-}
 .arch-node-step {
-  display: flex;
-  justify-content: space-between;
   font-size: 0.8125rem;
   white-space: nowrap;
-}
-.arch-node-step span {
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ── Edges ── */
