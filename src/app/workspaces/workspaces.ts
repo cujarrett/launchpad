@@ -130,7 +130,11 @@ function pickGuestName(
   imports: [RouterLink, FormsModule, SandboxMap, GuestCreate, WorkspaceList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="page" [class.narrow]="!roleService.isContributor() && !showPicker()">
+    <div
+      class="page"
+      [class.narrow]="!roleService.isContributor() && !showPicker()"
+      [class.roomy]="guestWorkspaces().length <= 4"
+    >
       @if (showPicker()) {
         <app-guest-create
           (picked)="launchGuestWorkspace($event)"
@@ -465,6 +469,20 @@ function pickGuestName(
         margin: 0;
         max-width: 37.33rem;
         line-height: 1.55;
+      }
+      /* Laptops: up to one row of sandboxes leaves room for wider gaps.
+         More rows use that room, so the page still fits without scrolling. */
+      @media (min-width: 768px) and (max-width: 1900px) and (min-height: 820px) {
+        .narrow.roomy {
+          padding-top: 2rem;
+        }
+        .roomy .sandbox-cta {
+          gap: 1.25rem;
+          padding-bottom: 1.75rem;
+        }
+        .narrow.roomy .section-label {
+          margin-top: 1.25rem;
+        }
       }
     `,
   ],
