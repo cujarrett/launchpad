@@ -30,8 +30,11 @@ const NS = "http://www.w3.org/2000/svg"
 /** Keep-out band at the edge of the viewBox, so a curve never touches the clip. */
 const FRAME = 8
 
-/** How long each hop holds the screen before the next one starts. */
-const STEP_MS = 1600
+/** How long each hop holds the screen. Long enough to read its two sentences. */
+const STEP_MS = 6000
+
+/** How long the dot takes to travel the arrow. */
+const TRAVEL_MS = 1500
 
 const KIND_COLOR: Record<string, string> = {
   declared: "var(--topo-declared)",
@@ -95,7 +98,6 @@ const KIND_FILL: Record<string, string> = {
               </dl>
             </div>
           </div>
-          <div class="topo-tip" #tip hidden></div>
         </div>
 
         <div class="topo-controls">
@@ -230,9 +232,6 @@ const KIND_FILL: Record<string, string> = {
           stroke 0.3s ease,
           stroke-width 0.3s ease;
       }
-      :host ::ng-deep .topo-chip {
-        cursor: pointer;
-      }
       :host ::ng-deep .n-label {
         font-family: var(--font-sans);
         font-weight: 700;
@@ -280,28 +279,6 @@ const KIND_FILL: Record<string, string> = {
       }
       :host ::ng-deep .topo-live {
         animation: topoflow 0.75s linear infinite;
-      }
-
-      .topo-tip {
-        position: absolute;
-        width: 17rem;
-        z-index: 2;
-        pointer-events: none;
-        background: var(--color-surface-alt);
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-sm);
-        padding: 0.5rem 0.65rem 0.55rem;
-        font-size: 0.72rem;
-        line-height: 1.45;
-        box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
-      }
-      .topo-tip b {
-        display: block;
-        font-size: 0.62rem;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--color-text-muted);
-        margin-bottom: 0.25rem;
       }
 
       .topo-controls {
@@ -536,12 +513,12 @@ const KIND_FILL: Record<string, string> = {
       }
       .topo-text {
         margin: 0;
-        font-size: 0.64rem;
-        line-height: 1.42;
+        font-size: 0.75rem;
+        line-height: 1.35;
       }
       .topo-who {
         margin: 0.3rem 0 0;
-        font-size: 0.6rem;
+        font-size: 0.7rem;
         color: var(--color-text-muted);
       }
       .topo-who b {
@@ -623,7 +600,6 @@ export class Topology implements AfterViewInit, OnDestroy {
 
   private readonly svgRef = viewChild.required<ElementRef<SVGSVGElement>>("svg")
   private readonly stageRef = viewChild.required<ElementRef<HTMLElement>>("stage")
-  private readonly tipRef = viewChild.required<ElementRef<HTMLElement>>("tip")
 
   private readonly zone = inject(NgZone)
   private readonly sanitizer = inject(DomSanitizer)
@@ -901,7 +877,7 @@ export class Topology implements AfterViewInit, OnDestroy {
     }
   }
 
-  private head(g: SVGGElement, pts: Pt[], color: string, opacity: number): void {
+  private head(g: SVGGElement, pts: Pt[], color: string): void {
     const e = pts[pts.length - 1]
     const b = pts[pts.length - 2]
     const ang = (Math.atan2(e.y - b.y, e.x - b.x) * 180) / Math.PI
@@ -909,13 +885,12 @@ export class Topology implements AfterViewInit, OnDestroy {
       this.el("polygon", {
         points: "-11,-4.2 0,0 -11,4.2",
         fill: color,
-        opacity,
         transform: `translate(${e.x},${e.y}) rotate(${ang})`,
       }),
     )
   }
 
-  private label(g: SVGGElement, st: Step, pts: Pt[], placed: Rect[], chip: Pt): void {
+  private label(g: SVGGElement, st: Step, pts: Pt[], chip: Pt): void {
     if (!st.label) return
     const w = st.label.length * 6.6 + 8
     const h = 13
@@ -928,7 +903,7 @@ export class Topology implements AfterViewInit, OnDestroy {
     for (const f of [0.5, 0.38, 0.62, 0.3]) {
       for (const d of [16, -16, 30, -30, 46, -46, 66, -66, 88, -88]) tries.push([f, d])
     }
-    let pick: { x: number; y: number; box: Rect; bad: number } | null = null
+    let pick: { x: number; y: number; bad: number } | null = null
     for (const [f, d] of tries) {
       const idx = Math.max(1, Math.min(pts.length - 2, Math.round(f * (pts.length - 1))))
       const p = pts[idx]
@@ -945,17 +920,10 @@ export class Topology implements AfterViewInit, OnDestroy {
           break
         }
       }
-      for (const done of placed) {
-        if (this.overlap(box, done)) {
-          bad++
-          break
-        }
-      }
-      if (!pick || bad < pick.bad) pick = { x, y, box, bad }
+      if (!pick || bad < pick.bad) pick = { x, y, bad }
       if (bad === 0) break
     }
     if (!pick) return
-    placed.push(pick.box)
     g.appendChild(
       this.el(
         "text",
@@ -971,26 +939,24 @@ export class Topology implements AfterViewInit, OnDestroy {
     )
   }
 
-  private hoverable(g: SVGGElement, st: Step, k: number): void {
-    g.setAttribute("class", "topo-chip")
-    g.addEventListener("mouseenter", () => {
-      const tip = this.tipRef().nativeElement
-      tip.textContent = ""
-      const b = document.createElement("b")
-      b.textContent = `${k + 1} · ${st.label || st.tokenName}`
-      tip.append(b, document.createTextNode(st.text))
-      tip.hidden = false
-      const cr = g.getBoundingClientRect()
-      const sr = this.stageRef().nativeElement.getBoundingClientRect()
-      const x = cr.left - sr.left + cr.width / 2 - tip.offsetWidth / 2
-      const y = cr.top - sr.top - tip.offsetHeight - 12
-      tip.style.left = `${Math.max(6, Math.min(sr.width - tip.offsetWidth - 6, x))}px`
-      tip.style.top = `${y < 4 ? cr.bottom - sr.top + 12 : y}px`
-    })
-    g.addEventListener("mouseleave", () => {
-      this.tipRef().nativeElement.hidden = true
-    })
-    g.addEventListener("click", () => this.zone.run(() => this.jump(k)))
+  private chip(at: Pt, color: string): void {
+    this.layers.chip.appendChild(
+      this.el("circle", {
+        cx: at.x,
+        cy: at.y,
+        r: 9.5,
+        fill: color,
+        stroke: "var(--color-surface)",
+        "stroke-width": 2,
+      }),
+    )
+    this.layers.chip.appendChild(
+      this.el(
+        "text",
+        { x: at.x, y: at.y + 3.8, "text-anchor": "middle", class: "n-chip" },
+        String(this.step() + 1),
+      ),
+    )
   }
 
   private draw(): void {
@@ -1000,6 +966,7 @@ export class Topology implements AfterViewInit, OnDestroy {
     for (const st of scenario.steps) {
       used[st.from] = true
       used[st.to] = true
+      for (const id of st.also ?? []) used[id] = true
     }
 
     for (const id in BOXES) {
@@ -1014,93 +981,40 @@ export class Topology implements AfterViewInit, OnDestroy {
 
     this.layers.wire.textContent = ""
     this.layers.chip.textContent = ""
-    this.tipRef().nativeElement.hidden = true
 
-    const seen: Record<string, true> = {}
-    for (const st of scenario.steps) if (st.from !== st.to) seen[`${st.from}>${st.to}`] = true
-    const placed: Rect[] = []
-
-    scenario.steps.forEach((st, k) => {
-      if (k > this.step() || st.from === st.to) return
-      const active = k === this.step()
-      const pts = this.route(st, !!seen[`${st.to}>${st.from}`])
+    // Only the current hop is drawn. The chain beside the map keeps the order.
+    if (cur.from !== cur.to) {
+      const reversed = scenario.steps.some((st) => st.from === cur.to && st.to === cur.from)
+      const pts = this.route(cur, reversed)
       let d = `M${pts[0].x} ${pts[0].y}`
       for (let q = 1; q < pts.length; q++) d += ` L${pts[q].x} ${pts[q].y}`
-      const color = active
-        ? (KIND_COLOR[st.kind] ?? "var(--color-text-muted)")
-        : "var(--color-text-muted)"
-      const path = this.el("path", {
-        d,
-        fill: "none",
-        stroke: color,
-        "stroke-width": active ? 3 : 1.5,
-        "stroke-linecap": "butt",
-        "stroke-dasharray": active ? (st.dashed ? "4 5" : "9 7") : st.dashed ? "5 4" : "none",
-        opacity: active ? 1 : 0.32,
-      })
-      if (active) {
-        path.id = "topo-live"
-        path.setAttribute("class", "topo-live")
-      }
-      this.layers.wire.appendChild(path)
-      this.head(this.layers.chip, pts, color, active ? 1 : 0.32)
-
-      const im = Math.floor(pts.length / 2)
-      const mp = pts[im]
-      const b0 = pts[im - 1] ?? pts[0]
-      const b1 = pts[im + 1] ?? pts[pts.length - 1]
-      const mtx = b1.x - b0.x
-      const mty = b1.y - b0.y
-      const mtl = Math.hypot(mtx, mty) || 1
-      const mid = { x: mp.x + (-mty / mtl) * 13, y: mp.y + (mtx / mtl) * 13 }
-
-      const chip = this.el("g", { opacity: active ? 1 : 0.4 })
-      chip.appendChild(
-        this.el("circle", {
-          cx: mid.x,
-          cy: mid.y,
-          r: active ? 9.5 : 8,
-          fill: color,
-          stroke: "var(--color-surface)",
-          "stroke-width": 2,
+      const color = KIND_COLOR[cur.kind]
+      this.layers.wire.appendChild(
+        this.el("path", {
+          id: "topo-live",
+          class: "topo-live",
+          d,
+          fill: "none",
+          stroke: color,
+          "stroke-width": 3,
+          "stroke-dasharray": cur.dashed ? "4 5" : "9 7",
         }),
       )
-      chip.appendChild(
-        this.el(
-          "text",
-          { x: mid.x, y: mid.y + 3.8, "text-anchor": "middle", class: "n-chip" },
-          String(k + 1),
-        ),
-      )
-      this.hoverable(chip, st, k)
-      this.layers.chip.appendChild(chip)
-      if (active) this.label(this.layers.chip, st, pts, placed, mid)
-    })
+      this.head(this.layers.chip, pts, color)
+
+      const im = Math.floor(pts.length / 2)
+      const mtx = pts[im + 1].x - pts[im - 1].x
+      const mty = pts[im + 1].y - pts[im - 1].y
+      const mtl = Math.hypot(mtx, mty) || 1
+      const mid = { x: pts[im].x + (-mty / mtl) * 13, y: pts[im].y + (mtx / mtl) * 13 }
+      this.chip(mid, color)
+      this.label(this.layers.chip, cur, pts, mid)
+    }
 
     // A step that stays inside one box gets its marker on the box itself.
     if (cur.from === cur.to) {
       const n = BOXES[cur.from]
-      const g = this.el("g", {})
-      g.appendChild(
-        this.el("circle", {
-          id: "topo-dot",
-          cx: n.x + n.w - 14,
-          cy: n.y + 14,
-          r: 9.5,
-          fill: KIND_COLOR[cur.kind],
-          stroke: "var(--color-surface)",
-          "stroke-width": 2,
-        }),
-      )
-      g.appendChild(
-        this.el(
-          "text",
-          { x: n.x + n.w - 14, y: n.y + 17.8, "text-anchor": "middle", class: "n-chip" },
-          String(this.step() + 1),
-        ),
-      )
-      this.hoverable(g, cur, this.step())
-      this.layers.chip.appendChild(g)
+      this.chip({ x: n.x + n.w - 14, y: n.y + 14 }, KIND_COLOR[cur.kind])
       if (cur.label) {
         this.layers.chip.appendChild(
           this.el(
@@ -1157,7 +1071,7 @@ export class Topology implements AfterViewInit, OnDestroy {
     const dot = svg.querySelector<SVGCircleElement>("#topo-dot")
     const live = svg.querySelector<SVGPathElement>("#topo-live")
     if (this.playing() && dot && live && cur.from !== cur.to && !this.reduced) {
-      const e = Math.min(f / 0.7, 1)
+      const e = Math.min((now - this.startedAt) / TRAVEL_MS, 1)
       const eased = e < 0.5 ? 2 * e * e : 1 - Math.pow(-2 * e + 2, 2) / 2
       const pt = live.getPointAtLength(live.getTotalLength() * eased)
       dot.setAttribute("cx", String(pt.x))
