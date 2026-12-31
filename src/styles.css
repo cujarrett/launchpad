@@ -44,6 +44,14 @@
   --tile: #4b22ff;
   --tile-text: #ffffff;
 }
+.type-watch {
+  --tile: #19e0e6;
+  --tile-text: #161a21;
+}
+.type-network {
+  --tile: #f7f3e3;
+  --tile-text: #161a21;
+}
 
 /* ── Reset ──────────────────────────────────────────────── */
 *,
@@ -1220,7 +1228,8 @@ details.advanced-fields .form-fields {
   gap: 0.3rem;
 }
 
-/* Only the tag has color, so a big map stays calm. It fills in once the thing runs. */
+/* Only the tag has color, so a big map stays calm. It fills in once the thing runs.
+   While a sandbox builds, the tiles have the color and the tag stays a plain heading. */
 .arch-node-tag {
   display: inline-flex;
   align-items: center;
@@ -1233,7 +1242,7 @@ details.advanced-fields .form-fields {
     background 0.5s,
     color 0.5s;
 }
-.arch-node--ok .arch-node-tag {
+.arch-scaler:not(.arch-scaler--build) .arch-node--ok .arch-node-tag {
   padding: 0.2rem 0.4rem;
   border-radius: 4px;
   background: var(--tile);
@@ -1344,31 +1353,6 @@ details.advanced-fields .form-fields {
   font-weight: 600;
   line-height: 1.333rem;
   white-space: nowrap;
-}
-/* One flat color per type of object, sampled from Marathon's brand art.
-   Red-orange is close to the error color, so only the one workflow tile has it. */
-.arch-tiles {
-  --tile-text: #161a21;
-}
-.tile-app {
-  --tile: #c1fe04;
-}
-.tile-network {
-  --tile: #48617f;
-  --tile-text: #ffffff;
-}
-.tile-security {
-  --tile: #5200ff;
-  --tile-text: #ffffff;
-}
-.tile-data {
-  --tile: #ff15bd;
-}
-.tile-watch {
-  --tile: #f8ed33;
-}
-.tile-workflow {
-  --tile: #f24623;
 }
 .arch-node--told {
   outline: 2px solid var(--color-spot);

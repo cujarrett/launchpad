@@ -373,9 +373,13 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                       }}</span>
                     }
                   </div>
-                  @if (box && !ok) {
+                  @if (box) {
                     <div class="arch-node-step">
-                      {{ box.step }} <span>{{ box.time }}</span>
+                      @if (box.ready) {
+                        Ready
+                      } @else {
+                        {{ box.step }} <span>{{ box.time }}</span>
+                      }
                     </div>
                   } @else {
                     <div class="arch-node-name">{{ node.label }}</div>
@@ -383,7 +387,7 @@ const colIndexOf = (columns: DiagramColumn[], id: string) =>
                   @if (box?.made?.length) {
                     <ul class="arch-tiles">
                       @for (t of box?.made; track t.key) {
-                        <li [class]="'tile-' + t.type" [attr.data-tile]="t.key">
+                        <li [class]="'type-' + t.type" [attr.data-tile]="t.key">
                           {{ t.label }}
                         </li>
                       }
